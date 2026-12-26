@@ -1,4 +1,4 @@
-import { ISSUE, ISSUE_STOP } from "@/config/brief-issues";
+import { ISSUE, ISSUE_CONCEPTS, ISSUE_STOP } from "@/config/brief-issues";
 import { FIELD } from "@/config/brief-priority";
 import { PEERS, TRACKED_TECH } from "@/config/insights";
 import { extractKeywords } from "@/lib/mi/matcher";
@@ -13,6 +13,10 @@ export interface Issue {
   outlets: number;
   /** 이 표현이 나온 기사 id */
   ids: Set<string>;
+  /** 제목에서 이 이슈를 직접 다룬 기사 id (대표 기사로 먼저 보여 준다) */
+  titleIds: Set<string>;
+  /** 뜻이 분명한 이름인지. 낱말 하나("원가")는 서로 다른 맥락이 섞일 수 있어 이번 주 초점으로는 쓰지 않는다 */
+  specific: boolean;
 }
 
 const SURE = /(?:에서는|에서|으로서|으로써|으로|에게|까지|부터|이라는|라는|은|는|을|를)$/;
@@ -59,28 +63,50 @@ export function chance(n: number, lambda: number): number {
 const textOf = (a: Article) => `${a.titleKo || a.title} . ${a.summary.slice(0, 300)}`;
 const known = new Set([...TRACKED_TECH.map((t) => t.name), ...PEERS.map((p) => p.name)]);
 
+/** 한 글의 표현들. 개념에 해당하면 개념 이름 하나로 바꾸고, 그 개념을 이루는 낱말은 따로 세지 않는다 */
+function expressions(text: string, vocab: Set<string>): Set<string> {
+  const out = terms(text, vocab);
+  const hit = ISSUE_CONCEPTS.filter((c) => c.re.test(text));
+  if (!hit.length) return out;
+  const drop = new Set(hit.flatMap((c) => c.words));
+  for (const t of [...out]) if (t.split(" ").some((w) => drop.has(w) || hit.some((c) => c.words.some((x) => x.length > 1 && w.startsWith(x))))) out.delete(t);
+  for (const c of hit) out.add(c.label);
+  return out;
+}
+
+const concepts = new Set(ISSUE_CONCEPTS.map((c) => c.label));
+const overlap = (a: Set<number>, b: Set<number>) => [...a].filter((x) => b.has(x)).length / Math.max(1, Math.min(a.size, b.size));
+const union = <T,>(a: Set<T>, b: Set<T>) => new Set([...a, ...b]);
+
 /**
  * groups: 지난주 기사를 같은 소식끼리 묶은 것, prior: 앞 4주 기사.
- * 추적 기술·동종사 이름은 이미 따로 세므로 뺀다. 거의 같은 기사들을 가리키는 표현은 하나로 합친다.
+ * 추적 기술·동종사 이름은 이미 따로 세므로 뺀다. 하나의 주제가 여러 이름으로 나뉘지 않게
+ *  1) 뜻이 같은 표현은 개념으로 묶어 세고(ISSUE_CONCEPTS)  2) 이어 쓰는 두 낱말은 합치고  3) 기사가 1/3 이상 겹치면 하나만 남긴다.
  */
 export function detectIssues(groups: Article[][], prior: Article[], priorWeeks: number): Issue[] {
   if (priorWeeks < ISSUE.minPriorWeeks || !groups.length) return [];
   const all = [...groups.flat(), ...prior];
   const vocab = new Set(all.flatMap((a) => raw(textOf(a))));
-  const before = new Map<string, number>();
-  for (const a of prior) for (const t of terms(textOf(a), vocab)) before.set(t.toLowerCase(), (before.get(t.toLowerCase()) ?? 0) + 1);
+  const before = new Map<string, Set<number>>();
+  prior.forEach((a, i) => {
+    for (const t of expressions(textOf(a), vocab)) {
+      const k = t.toLowerCase();
+      (before.get(k) ?? before.set(k, new Set()).get(k)!).add(i);
+    }
+  });
 
-  interface Hit { label: string; stories: Set<number>; titles: Set<number>; outlets: Set<string>; ids: Set<string>; field: number }
+  interface Hit { label: string; stories: Set<number>; titles: Set<number>; fields: Set<number>; outlets: Set<string>; ids: Set<string>; before: Set<number> }
   const hits = new Map<string, Hit>();
   groups.forEach((g, gi) => {
     for (const a of g) {
-      const inTitle = terms(a.titleKo || a.title, vocab);
+      const title = a.titleKo || a.title;
+      const inTitle = expressions(title, vocab);
       const field = FIELD.test(textOf(a));
-      for (const t of terms(textOf(a), vocab)) {
+      for (const t of expressions(textOf(a), vocab)) {
         const k = t.toLowerCase();
-        const h = hits.get(k) ?? { label: t, stories: new Set(), titles: new Set(), outlets: new Set(), ids: new Set(), field: 0 };
-        if (!h.stories.has(gi) && field) h.field++;
+        const h = hits.get(k) ?? { label: t, stories: new Set(), titles: new Set(), fields: new Set(), outlets: new Set(), ids: new Set(), before: before.get(k) ?? new Set() };
         h.stories.add(gi);
+        if (field) h.fields.add(gi);
         if (inTitle.has(t)) h.titles.add(gi);
         h.outlets.add(a.source);
         h.ids.add(a.id);
@@ -95,34 +121,58 @@ export function detectIssues(groups: Article[][], prior: Article[], priorWeeks: 
   const words = new Map<string, number>();
   for (const g of groups) for (const w of new Set(g.flatMap((a) => raw(textOf(a)).map((r) => stem(r, vocab).toLowerCase())))) words.set(w, (words.get(w) ?? 0) + 1);
   const storiesOf = (w: string) => words.get(w.toLowerCase()) ?? 0;
-  const found = [...hits].flatMap(([k, h]) => {
-    const pair = h.label.includes(" ");
+
+  /** 기준을 넘으면 점수, 아니면 null */
+  const rate = (h: Hit): number | null => {
+    const concept = concepts.has(h.label), pair = !concept && h.label.includes(" ");
     const now = h.stories.size;
-    if (now < (pair ? ISSUE.minStories : ISSUE.minStoriesSingle) || h.titles.size < ISSUE.minTitles || h.outlets.size < ISSUE.minOutlets) return [];
-    if (h.field * 2 < now) return []; // 물류와 무관한 화제
-    if (extractKeywords(h.label).some((n) => known.has(n))) return [];
-    const avg = (before.get(k) ?? 0) / priorWeeks;
-    const ratio = now / Math.max(avg * Math.max(1, scale), 0.5);
-    if (ratio < ISSUE.minRatio) return [];
+    if (now < (pair || concept ? ISSUE.minStories : ISSUE.minStoriesSingle) || h.titles.size < ISSUE.minTitles || h.outlets.size < ISSUE.minOutlets) return null;
+    if (h.fields.size * 2 < now) return null; // 물류와 무관한 화제
+    if (extractKeywords(h.label).some((n) => known.has(n))) return null;
+    if (now / Math.max((h.before.size / priorWeeks) * Math.max(1, scale), 0.5) < ISSUE.minRatio) return null;
     // 앞 4주 빈도로 본 기대 건수. 두 낱말 묶음은 각 낱말이 원래 흔해서 우연히 붙은 경우도 따진다
     const [w1, w2] = h.label.split(" ");
-    const usual = ((before.get(k) ?? 0) + 0.5) / priorWeeks * Math.max(1, scale);
+    const usual = ((h.before.size + 0.5) / priorWeeks) * Math.max(1, scale);
     const byLuck = pair ? (storiesOf(w1) * storiesOf(w2)) / groups.length / 3 : 0;
     const p = chance(now, Math.max(usual, byLuck)) * tested;
-    if (p > ISSUE.maxChance) return [];
-    return [{ label: h.label, now, avg: Math.round(avg * 10) / 10, outlets: h.outlets.size, ids: h.ids, stories: h.stories, score: -Math.log10(Math.max(p, 1e-300)) * (pair ? 1.4 : 1) }];
-  }).sort((x, y) => y.score - x.score || y.label.length - x.label.length || x.label.localeCompare(y.label));
+    return p > ISSUE.maxChance ? null : -Math.log10(Math.max(p, 1e-300)) * (pair || concept ? 1.4 : 1);
+  };
+  const found = [...hits.values()]
+    .flatMap((h) => { const score = rate(h); return score === null ? [] : [{ h, score }]; })
+    .sort((x, y) => y.score - x.score || y.h.label.length - x.h.label.length || x.h.label.localeCompare(y.h.label));
 
-  const out: typeof found = [];
-  for (const f of found) {
-    if (out.length >= ISSUE.max) break;
-    const same = out.some((o) => [...f.stories].filter((s) => o.stories.has(s)).length * 2 >= Math.min(f.stories.size, o.stories.size));
-    if (same) continue;
-    // 낱말 하나보다 뜻이 분명한 두 낱말 묶음이 거의 같은 소식을 가리키면 그 이름을 쓴다 ("적체" → "항만 적체")
-    const wide = f.label.includes(" ") ? undefined : [...hits.values()]
-      .filter((h) => h.label.split(" ").length === 2 && h.label.split(" ").includes(f.label) && h.titles.size >= ISSUE.minTitles && h.outlets.size >= ISSUE.minOutlets && h.stories.size >= f.now * 0.75)
+  /** "원가" + "절감" 이 다른 기사에서 "원가 절감"·"원가절감" 으로 이어 쓰이면 한 낱말로 본다 */
+  const joined = (a: string, b: string): string | null => {
+    if (a.includes(" ") || b.includes(" ") || concepts.has(a) || concepts.has(b)) return null;
+    for (const [x, y] of [[a, b], [b, a]]) {
+      const solid = all.filter((r) => textOf(r).includes(x + y)).length, apart = all.filter((r) => textOf(r).includes(`${x} ${y}`)).length;
+      if (solid + apart >= 2) return solid > apart ? x + y : `${x} ${y}`;
+    }
+    return null;
+  };
+
+  const merged = new Set<string>();
+  const out: Hit[] = [];
+  for (const { h } of found) {
+    const mate = out.find((o) => joined(o.label, h.label));
+    if (mate) {
+      const label = joined(mate.label, h.label)!;
+      merged.add(label);
+      Object.assign(mate, { label, stories: union(mate.stories, h.stories), titles: union(mate.titles, h.titles), fields: union(mate.fields, h.fields), outlets: union(mate.outlets, h.outlets), ids: union(mate.ids, h.ids), before: union(mate.before, h.before) });
+      continue;
+    }
+    if (out.length >= ISSUE.max || out.some((o) => overlap(o.stories, h.stories) >= ISSUE.sameTopic)) continue;
+    // 낱말 하나보다 뜻이 분명한 두 낱말 묶음이 거의 같은 소식을 가리키면 그 이름을 쓴다
+    const wide = h.label.includes(" ") || concepts.has(h.label) ? undefined : [...hits.values()]
+      .filter((x) => x.label.split(" ").length === 2 && x.label.split(" ").includes(h.label) && x.titles.size >= ISSUE.minTitles && x.outlets.size >= ISSUE.minOutlets && x.stories.size >= h.stories.size * 0.75)
       .sort((x, y) => y.stories.size - x.stories.size)[0];
-    out.push(wide ? { ...f, label: wide.label, now: wide.stories.size, avg: Math.round(((before.get(wide.label.toLowerCase()) ?? 0) / priorWeeks) * 10) / 10, outlets: wide.outlets.size, ids: wide.ids } : f);
+    out.push({ ...(wide ?? h) });
   }
-  return out.map(({ label, now, avg, outlets, ids }) => ({ label, now, avg, outlets, ids }));
+  // 합치면서 겹침이 커졌을 수 있어 한 번 더 확인하고, 한 기사는 앞선 이슈에만 둔다
+  const taken = new Set<string>();
+  return out.filter((h, i) => !out.slice(0, i).some((o) => overlap(o.stories, h.stories) >= ISSUE.sameTopic)).map((h) => {
+    const ids = new Set([...h.ids].filter((id) => !taken.has(id)));
+    ids.forEach((id) => taken.add(id));
+    return { label: h.label, now: h.stories.size, avg: Math.round((h.before.size / priorWeeks) * 10) / 10, outlets: h.outlets.size, ids, titleIds: new Set([...h.titles].flatMap((gi) => groups[gi].map((a) => a.id)).filter((id) => ids.has(id))), specific: h.label.includes(" ") || concepts.has(h.label) || merged.has(h.label) };
+  });
 }

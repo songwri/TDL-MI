@@ -20,7 +20,7 @@ export const NOISE: { key: string; re: RegExp; unless?: RegExp }[] = [
 ];
 
 /** 뺄 정도는 아니지만 뒤로 미룬다 */
-export const SOFT = /세미나|포럼|컨퍼런스|콘퍼런스|간담회|박람회|업무\s*협약|\bMOU\b|기고|칼럼|기자수첩|인터뷰/i;
+export const SOFT = /세미나|포럼|컨퍼런스|콘퍼런스|간담회|박람회|업무\s*협약|\bMOU\b|기고|칼럼|기자수첩|인터뷰|관전\s*포인트|프리뷰|총정리/i;
 
 export type AngleKey = "deal" | "cost" | "rule" | "invest";
 /** 사업 내용: 제목에 있으면 title 점, 요약에만 있으면 1점. 공급사 투자 소식은 수주·비용보다 낮게 본다 */

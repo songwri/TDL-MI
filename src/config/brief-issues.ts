@@ -20,6 +20,8 @@ export const ISSUE = {
   /** 비교할 앞 주가 이만큼은 있어야 한다 */
   minPriorWeeks: 2,
   max: 3,
+  /** 두 표현의 소식이 이만큼 겹치면 같은 주제로 본다 (적은 쪽 기준) */
+  sameTopic: 1 / 3,
   /** 이 정도로 크면 '이번 주 초점' 후보가 된다 */
   focusStories: 4,
 } as const;
@@ -33,3 +35,20 @@ export const ISSUE_STOP = new Set(
   company companies says said year week month today news report logistics robot robots robotics warehouse automation supply chain technology system systems industry global market based using first top how why what when who the and for with from into its their will can more new announces announced launches launch`
     .split(/\s+/),
 );
+
+/**
+ * 같은 뜻으로 묶어 세는 개념. 낱말이 아니라 문맥(함께 쓰인 말)으로 판정한다.
+ * 예) "원가를 낮췄다", "비용 절감", "원가절감" → 모두 "원가절감". 반대로 "탄소 절감"은 "친환경 물류", "로봇 원가 1000만원"은 어느 쪽도 아니다.
+ * words: 개념으로 센 기사에서 따로 세지 않을 낱말 (한 이슈가 여러 이름으로 나뉘지 않게)
+ */
+export const ISSUE_CONCEPTS: { label: string; re: RegExp; words: string[] }[] = [
+  { label: "원가절감", re: /(?:원가|비용|물류비|인건비|운영비|운송비)[을를도]?\s*(?:\S+\s+)?(?:절감|인하|감축|낮[추춰춘췄출춤]|낮아|줄[이여인일였임])|숨은\s*(?:원가|비용)|\bcost[- ](?:saving|cutting|reduction)s?\b/i, words: ["원가", "비용", "물류비", "인건비", "운영비", "운송비", "절감", "감축", "인하"] },
+  { label: "친환경 물류", re: /탄소\s*(?:배출|중립|저감|절감|감축)|온실가스|친환경\s*(?:물류|운송|포장|차량|배송)|net[- ]zero|decarboni/i, words: ["탄소", "탄소중립", "온실가스", "친환경", "배출", "저감", "절감", "감축"] },
+  { label: "인력난", re: /인력난|구인난|(?:인력|일손|기사|작업자|노동력)[이가은는]?\s*부족|labor\s+shortage/i, words: ["인력난", "구인난", "일손", "인력", "부족"] },
+  { label: "운임 상승", re: /운임[이가은는도]?\s*(?:\S+\s+)?(?:상승|급등|인상|오[르른]|올[라랐]|들썩|강세)/, words: ["운임", "상승", "급등", "인상"] },
+  { label: "운임 하락", re: /운임[이가은는도]?\s*(?:\S+\s+)?(?:하락|급락|인하|내[리린]|떨어|약세)/, words: ["운임", "하락", "급락", "인하"] },
+  { label: "항만 적체", re: /(?:항만|부두|터미널|항구)\S*\s*(?:\S+\s+)?(?:적체|혼잡|체선|마비)|체선\s*(?:심화|장기화)|port\s+congestion/i, words: ["항만", "적체", "혼잡", "체선"] },
+  { label: "노사 갈등·파업", re: /파업|노사\s*(?:갈등|협상|대립)|노조[가는의]?\s*(?:\S+\s+)?(?:반발|투쟁|교섭)|\bstrikes?\b/i, words: ["파업", "노조", "노사", "반발", "교섭", "총파업"] },
+  { label: "안전사고", re: /중대재해|산업재해|산재|(?:화재|붕괴|끼임|추락|안전)\s*사고|(?:창고|물류센터)\S*\s*화재/, words: ["중대재해", "산업재해", "산재", "화재", "사고", "안전사고"] },
+  { label: "관세·통상", re: /관세|통상\s*(?:압박|갈등|협상)|무역\s*(?:전쟁|장벽|갈등)|\btariffs?\b/i, words: ["관세", "통상", "무역"] },
+];

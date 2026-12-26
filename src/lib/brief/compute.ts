@@ -126,11 +126,12 @@ function sameStory(x: Item, y: Item): boolean {
 }
 
 /** 요약 맨 앞의 기자·기고자 표기. 예: "[제주=홍길동 전문기자] ", "국방대학교 홍길동 초빙교수국군 …" */
+const AUTHOR = /^\s*[가-힣]{2,4}\s+[가-힣A-Za-z0-9()]{2,15}\s+(?:대표이사|대표|본부장|부문장|센터장|연구소장|이사|상무|전무|부사장|팀장)(?=[가-힣]{2,})(?![은는이가의와과도]\s|님)/;
 const BYLINE = /^\s*(?:[[(【][^\])】]{0,30}(?:기자|특파원|편집장|=)[^\])】]{0,30}[\])】]\s*|[가-힣]{2,12}(?:대학교|대학|연구원|연구소|협회)\s+[가-힣]{2,4}\s+(?:초빙|겸임|명예|석좌|부|조)?(?:교수|박사|연구위원|소장)\s*(?![은는이가의와과도]\s))/;
 
 /** 요약 앞부분을 문장 단위로 자른다 (문장이 너무 길면 말줄임) */
 export function brief2(s: string, max = 170): string {
-  const clean = s.replace(BYLINE, "").replace(/([가-힣][.?!])(?=[가-힣A-Z“"‘'(])/g, "$1 ").replace(/\s+/g, " ").trim();
+  const clean = s.replace(BYLINE, "").replace(AUTHOR, "").replace(/([가-힣][.?!])(?=[가-힣A-Z“"‘'(])/g, "$1 ").replace(/\s+/g, " ").trim();
   if (clean.length <= max) return clean;
   const cut = clean.slice(0, max);
   const end = Math.max(cut.lastIndexOf("다. "), cut.lastIndexOf(". "));
@@ -197,7 +198,7 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   const clean = (xs: Item[]) => xs.map((i) => i.a).filter((a) => !isNoise(a));
   const found = detectIssues(groups.map(clean).filter((g) => g.length), clean(prior), priorWeeks);
   const inIssue = (i: Item) => found.some((f) => f.ids.has(i.a.id));
-  const big = found.find((f) => f.now >= ISSUE.focusStories);
+  const big = found.find((f) => f.specific && f.now >= ISSUE.focusStories);
   const risingNames = new Set(rising.map((r) => r.name));
   const all = groups.map((g) => {
     const outlets = new Set(g.map((i) => i.a.source)).size - 1;
@@ -232,9 +233,9 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   // 동종사 소식이 기준을 넘었는데 한 건도 못 들었으면 마지막 자리를 내준다
   const peerBest = scored.find((g) => isPeer(g.lead));
   if (peerBest && !chosen.some((g) => isPeer(g.lead))) chosen[chosen.length - 1] = peerBest;
-  const issues = found.map(({ label, now, avg, outlets, ids }) => ({
+  const issues = found.map(({ label, now, avg, outlets, ids, titleIds }) => ({
     label, now, avg, outlets,
-    articles: [...all].filter((g) => ids.has(g.lead.a.id) && !g.noise).sort((x, y) => y.score - x.score).slice(0, 2).map(({ lead: { a } }) => ({ title: a.titleKo || a.title, link: a.link, source: a.source })),
+    articles: [...all].filter((g) => ids.has(g.lead.a.id) && !g.noise).sort((x, y) => Number(titleIds.has(y.lead.a.id)) - Number(titleIds.has(x.lead.a.id)) || y.score - x.score).slice(0, 2).map(({ lead: { a } }) => ({ title: a.titleKo || a.title, link: a.link, source: a.source })),
   }));
   const usedPoints = new Set<string>(future ? [future.note.ask] : []); // 해설 주제의 질문은 맨 아래 질문란에 나온다
   const picks: BriefPick[] = chosen.map(({ lead: { a, textTechs, techs, peers, signal }, others, angles }) => {
@@ -321,7 +322,7 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   const mood = !week.length ? "quiet" : risk.base >= 5 && risk.pct >= 30 ? "risk" : avgTotal && week.length >= avgTotal * 1.3 ? "busy" : avgTotal && week.length <= avgTotal * 0.7 ? "quiet" : "normal";
   return {
     key, from, to,
-    subject: `[자비스] 월요일 물류 브리핑 · ${T.label}${picks[0] ? `: ${short(picks[0].title, 34)}` : ""}`,
+    subject: `[자비스] 월요일 물류 브리핑 · ${T.label}${theme.key === "issue" && big ? `: ${big.label}` : picks[0] ? `: ${short(picks[0].title, 34)}` : ""}`,
     opener: `안녕하세요. ${OPENERS[mood][seed % OPENERS[mood].length]}`,
     closer: CLOSERS[seed % CLOSERS.length],
     headlines, total: week.length, avgTotal, priorWeeks, picks, skipped, theme, focus, issues,
