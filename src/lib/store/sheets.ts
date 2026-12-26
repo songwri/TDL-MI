@@ -11,7 +11,7 @@ export const ISSUE_SHEET = "Newsletter_Issues";
 export const BODY_SHEET = "Article_Bodies"; // 기사 본문 (작성 의뢰서용, 목록 조회와 분리)
 export const HANDOFF_SHEET = "Handoffs"; // 작성 의뢰서·작성본 (웹 서버에는 저장하지 않기 위함)
 export const INDICATOR_SHEET = "Indicators"; // 공개 경제 지표 (트렌드 인사이트 페이지)
-export const BRIEF_SHEET = "Weekly_Briefs"; // 월요일 타비스 브리핑 (apps-script/Jarvis.gs 가 읽어서 메일로 보냄)
+export const BRIEF_SHEET = "Weekly_Briefs"; // 월요일 티아 브리핑 (apps-script/Jarvis.gs 가 읽어서 메일로 보냄)
 export const VENDOR_SHEET = "Vendors"; // 물류기술 공급사 (팀이 직접 입력·보강)
 
 export const ARTICLE_HEADERS = [

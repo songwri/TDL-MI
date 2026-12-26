@@ -1,5 +1,5 @@
 /**
- * 월요일 아침 타비스 브리핑의 말투와 해설 (src/lib/brief/ 가 사용).
+ * 월요일 아침 티아 브리핑의 말투와 해설 (src/lib/brief/ 가 사용).
  *
  * - 받는 사람 이름·메일 주소는 여기에 적지 않는다. 저장소가 공개라서 구글 스크립트(apps-script/Jarvis.gs)에만 둔다.
  *   본문에는 {{OWNER}} 자리만 남기고, 보낼 때 스크립트가 이름으로 바꾼다.
@@ -8,7 +8,7 @@
 export const OWNER = "{{OWNER}}";
 
 /** 브리핑을 쓰는 비서의 이름. 메일의 보낸 사람 이름은 apps-script/Jarvis.gs 의 SENDER_NAME 과 같게 둔다 */
-export const ASSISTANT = { name: "타비스", short: "T.A.R.V.I.S", full: "Tech-driven Automated Research & Vision Intelligence System" };
+export const ASSISTANT = { name: "티아", short: "TIA", full: "Tech Innovation Assistant" };
 
 /**
  * 첫인사. 그 주 분위기(mood)에 맞는 것 중 주차 순서로 돌려 쓴다.

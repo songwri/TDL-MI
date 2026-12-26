@@ -14,7 +14,7 @@ import { pointsFor, priority, type Priority } from "./priority";
 import { MATCH, pickTheme, type Story, type ThemePick } from "./theme";
 
 /**
- * 월요일 아침 타비스 브리핑 계산. 수집 기사(제목·요약)만으로 코드가 계산하고 문장을 고른다 (AI 호출 없음).
+ * 월요일 아침 티아 브리핑 계산. 수집 기사(제목·요약)만으로 코드가 계산하고 문장을 고른다 (AI 호출 없음).
  *
  * 비교 기준: 지난주(월~일, 한국 시간) vs 그 앞 4주의 주 평균. 기사가 하나도 없는 주(수집 전)는 평균에서 뺀다.
  */

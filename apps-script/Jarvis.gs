@@ -1,5 +1,5 @@
 /**
- * 월요일 아침 타비스 브리핑 메일 (Google Apps Script)
+ * 월요일 아침 티아 브리핑 메일 (Google Apps Script)
  *
  * 시트 Weekly_Briefs 탭에 준비된 브리핑을 매주 월요일 7시 30분에 메일로 보냅니다. 무료이고 별도 서비스가 필요 없습니다.
  *
@@ -12,7 +12,7 @@
  * 중지: stopJarvis 를 실행합니다.
  */
 
-// 메일 맨 위에 '○○의 인텔리전트 타비스' 로 표시할 이름. 예: '홍길동 책임'
+// 메일 맨 위에 '○○의 인텔리전트 티아' 로 표시할 이름. 예: '홍길동 책임'
 var OWNER_NAME = '책임';
 
 // 검수용 메일을 받을 본인 주소. 비워 두면 이 스크립트를 설치한 구글 계정으로 보냅니다
@@ -21,8 +21,8 @@ var MAIL_TO = '';
 // 팀 발송 주소. 비어 있는 동안은 본인에게만 갑니다. 여러 명은 쉼표로 구분하거나 팀 메일링 주소 하나
 var TEAM_TO = '';
 
-// 메일함에 보이는 보낸 사람 이름. T.A.R.V.I.S = Tech-driven Automated Research & Vision Intelligence System
-var SENDER_NAME = '타비스';
+// 메일함에 보이는 보낸 사람 이름. TIA = Tech Innovation Assistant
+var SENDER_NAME = '티아';
 
 var JARVIS_SHEET = 'Weekly_Briefs';
 var JARVIS_TZ = 'Asia/Seoul';

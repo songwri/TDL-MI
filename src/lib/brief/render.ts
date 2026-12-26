@@ -8,7 +8,7 @@ import { briefCharts, type BriefChartId } from "./charts";
 import type { WeeklyBrief } from "./compute";
 import { TITLE_H, TITLE_W, titleImage } from "./title";
 
-/** 타비스 브리핑 메일. 리포트 템플릿과 같은 규칙(table + 인라인 스타일, div·SVG 없음, 640px). 다이어그램은 PNG 로 메일에 첨부한다 */
+/** 티아 브리핑 메일. 리포트 템플릿과 같은 규칙(table + 인라인 스타일, div·SVG 없음, 640px). 다이어그램은 PNG 로 메일에 첨부한다 */
 const WIDTH = 640, PAD = 32;
 const txt = (size: number, color: string = C.ink, extra: Record<string, string | number> = {}) => ({ fontSize: size, lineHeight: `${Math.round(size * 1.7)}px`, color, ...extra });
 const rich = (s: string) => parseRich(s).map((p) => (p.hl ? `<span style="${css({ fontWeight: "bold", backgroundColor: "#FFEDA8", padding: "0 2px" })}">${t(p.text)}</span>` : t(p.text))).join("");
@@ -98,7 +98,7 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
   const inner =
     // 이미지가 막혀도 붉은 바탕에 흰 제목이 글자로 보인다 (alt)
     row(`<img src="${t(src("title"))}" width="${TITLE_W}" height="${TITLE_H}" alt="${t(titleImage(b).alt)}" style="${css({ display: "block", width: "100%", maxWidth: TITLE_W, height: "auto", border: 0, fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">`, { bgcolor: C.brand }) +
-    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 ${ASSISTANT.name} (${ASSISTANT.short})</span><br><span style="${css({ fontSize: 11, color: "#F3D3CF" })}">${t(ASSISTANT.full)}</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
+    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 ${ASSISTANT.name} (${ASSISTANT.short})</span><br><span style="${css({ fontSize: 12, color: "#F3D3CF" })}">${t(ASSISTANT.full)}</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
     row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } }) +
     (b.focus
       ? row(
