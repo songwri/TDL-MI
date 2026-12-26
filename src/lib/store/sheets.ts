@@ -275,7 +275,10 @@ export async function upsertIndicatorRow(r: IndicatorRow) {
 }
 
 /** 월요일 브리핑: 주마다 한 줄. 열 순서는 apps-script/Jarvis.gs 와 같아야 한다 */
-export const BRIEF_HEADERS = ["발송일(월)", "제목", "해설 주제", "생성일시", "글자 버전", "HTML", "HTML(이어짐1)", "HTML(이어짐2)"] as const;
+export const BRIEF_HEADERS = ["발송일(월)", "제목", "해설 주제", "생성일시", "글자 버전", "HTML", "HTML(이어짐1)", "HTML(이어짐2)", ...Array.from({ length: 10 }, (_, i) => `이미지${i + 1}`)] as const;
+/** 이미지 칸: base64 PNG 묶음(JSON)을 나눠 담는다. 시트가 무거워지지 않게 최근 몇 주만 남긴다 */
+const BRIEF_IMAGE_CELLS = 10;
+const BRIEF_KEEP_IMAGES = 4;
 export interface BriefRow {
   key: string;
   subject: string;
@@ -283,30 +286,38 @@ export interface BriefRow {
   createdAt: string;
   text: string;
   html: string;
+  /** {차트ID: base64 PNG} */
+  images: Record<string, string>;
 }
 
 /** 탭은 브리핑을 처음 만들 때만 생긴다 (웹 접속 때 만들지 않음) */
 async function ensureBriefSheet() {
   const api = getClient();
   const meta = await api.spreadsheets.get({ spreadsheetId: sid(), fields: "sheets.properties.title" });
-  if (meta.data.sheets?.some((s) => s.properties?.title === BRIEF_SHEET)) return;
-  await api.spreadsheets.batchUpdate({ spreadsheetId: sid(), requestBody: { requests: [{ addSheet: { properties: { title: BRIEF_SHEET, gridProperties: { frozenRowCount: 1 } } } }] } });
+  if (!meta.data.sheets?.some((s) => s.properties?.title === BRIEF_SHEET)) await api.spreadsheets.batchUpdate({ spreadsheetId: sid(), requestBody: { requests: [{ addSheet: { properties: { title: BRIEF_SHEET, gridProperties: { frozenRowCount: 1 } } } }] } });
   await api.spreadsheets.values.update({ spreadsheetId: sid(), range: `${BRIEF_SHEET}!A1`, valueInputOption: "RAW", requestBody: { values: [[...BRIEF_HEADERS]] } });
 }
 
 export async function listBriefTopics(): Promise<{ key: string; topic: string }[]> {
   await ensureBriefSheet();
-  return (await readRows(BRIEF_SHEET)).filter((r) => r[0]).map((r) => ({ key: r[0], topic: r[2] ?? "" }));
+  // 이미지 칸까지 읽으면 무거우므로 앞 3칸만
+  const res = await getClient().spreadsheets.values.get({ spreadsheetId: sid(), range: `${BRIEF_SHEET}!A2:C` });
+  return (res.data.values ?? []).filter((r) => r[0]).map((r) => ({ key: String(r[0]), topic: String(r[2] ?? "") }));
 }
 
 export async function upsertBriefRow(b: BriefRow) {
   if (b.html.length > CELL_LIMIT * 3) throw new Error(`브리핑 HTML 이 너무 깁니다 (${b.html.length}자)`);
+  const img = JSON.stringify(b.images);
+  if (img.length > CELL_LIMIT * BRIEF_IMAGE_CELLS) throw new Error(`브리핑 이미지가 너무 큽니다 (${img.length}자)`);
   await ensureBriefSheet();
   const chunks = [0, 1, 2].map((k) => b.html.slice(k * CELL_LIMIT, (k + 1) * CELL_LIMIT));
-  const values = [[b.key, b.subject, b.topic, b.createdAt, b.text.slice(0, CELL_LIMIT), ...chunks]];
+  const values = [[b.key, b.subject, b.topic, b.createdAt, b.text.slice(0, CELL_LIMIT), ...chunks, ...Array.from({ length: BRIEF_IMAGE_CELLS }, (_, k) => img.slice(k * CELL_LIMIT, (k + 1) * CELL_LIMIT))]];
   const row = (await idRowIndex(BRIEF_SHEET)).get(b.key);
   if (row) await getClient().spreadsheets.values.update({ spreadsheetId: sid(), range: `${BRIEF_SHEET}!A${row}`, valueInputOption: "RAW", requestBody: { values } });
   else await appendRows(BRIEF_SHEET, values);
+  // 오래된 주의 이미지는 비운다 (글과 HTML 은 남김)
+  const old = [...(await idRowIndex(BRIEF_SHEET))].sort((x, y) => y[0].localeCompare(x[0])).slice(BRIEF_KEEP_IMAGES, BRIEF_KEEP_IMAGES + 2);
+  if (old.length) await getClient().spreadsheets.values.batchUpdate({ spreadsheetId: sid(), requestBody: { valueInputOption: "RAW", data: old.map(([, r]) => ({ range: `${BRIEF_SHEET}!I${r}`, values: [Array(BRIEF_IMAGE_CELLS).fill("")] })) } });
 }
 
 /** 공급사 탭: 팀이 입력한 줄 그대로 (빈 회사명 제외) */

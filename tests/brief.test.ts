@@ -3,7 +3,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import { TRACKED_TECH } from "@/config/insights";
-import { FUTURE_NOTES } from "@/config/jarvis";
+import { CLOSERS, FUTURE_NOTES, OPENERS } from "@/config/jarvis";
+import { briefCharts } from "@/lib/brief/charts";
 import { brief2, computeBrief } from "@/lib/brief/compute";
 import { josa } from "@/lib/brief/josa";
 import { renderBriefHtml, renderBriefText } from "@/lib/brief/render";
@@ -84,6 +85,22 @@ describe("월요일 자비스 브리핑", () => {
     expect(renderBriefText(b)).not.toContain("**");
   });
 
+  it("다이어그램: 첨부 이미지로 연결되고, 값이 계산 결과와 같으며, 근거가 모자라면 그리지 않음", () => {
+    const b = computeBrief(base(), { now: NOW });
+    const charts = briefCharts(b);
+    const html = renderBriefHtml(b);
+    for (const c of charts) expect(html).toContain(`src="cid:${c.id}"`);
+    expect(charts.find((c) => c.id === "shift")!.alt).toContain("소터 2건 → 0건");
+    expect(b.mix.reduce((s, m) => s + m.count, 0)).toBe(b.total);
+    expect(briefCharts(computeBrief([], { now: NOW }))).toEqual([]);
+  });
+
+  it("팀 전체가 받는 메일: 특정인을 부르거나 가벼운 농담을 하지 않음", () => {
+    const all = [...Object.values(OPENERS).flat(), ...CLOSERS].join();
+    expect(all).not.toMatch(/척|수당|반품|커피|님,/);
+    expect(renderBriefText(computeBrief(base(), { now: NOW }))).not.toContain("{{OWNER}}");
+  });
+
   it("추적 기술 전부에 해설이 있음", () => {
     expect(TRACKED_TECH.filter((t) => !FUTURE_NOTES[t.name])).toEqual([]);
   });
@@ -97,10 +114,10 @@ describe("월요일 자비스 브리핑", () => {
 });
 
 /** apps-script/Jarvis.gs 를 가짜 구글 환경에서 실행 */
-function runJarvis(rows: string[][], nowIso: string) {
+function runJarvis(rows: string[][], nowIso: string, team = "") {
   let now = Date.parse(nowIso);
   const triggers: { fn: string; at?: number; weekly?: string }[] = [];
-  const mails: { to: string; subject: string; body: string; htmlBody?: string }[] = [];
+  const mails: { to: string; subject: string; body: string; htmlBody?: string; inlineImages?: Record<string, unknown> }[] = [];
   const props = new Map<string, string>();
   class FakeDate extends Date {
     constructor(v?: string | number) { super(v ?? now); }
@@ -120,11 +137,11 @@ function runJarvis(rows: string[][], nowIso: string) {
     },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props.get(k) ?? null, setProperty: (k: string, v: string) => props.set(k, v) }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => "me@example.com" }) },
-    Utilities: { formatDate: (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10) },
+    Utilities: { base64Decode: (s: string) => s.length, newBlob: (n: number, type: string, name: string) => ({ n, type, name }), formatDate: (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10) },
     MailApp: { getRemainingDailyQuota: () => 100, sendEmail: (m: (typeof mails)[number]) => mails.push(m) },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => ({ getLastRow: () => rows.length, getRange: (r: number, _c: number, h: number, w: number) => ({ getValues: () => rows.slice(r - 1, r - 1 + h).map((x) => Array.from({ length: w }, (_, i) => x[i] ?? "")) }) }) }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => ({ getLastRow: () => rows.length, getMaxColumns: () => 26, getRange: (r: number, _c: number, h: number, w: number) => ({ getValues: () => rows.slice(r - 1, r - 1 + h).map((x) => Array.from({ length: w }, (_, i) => x[i] ?? "")) }) }) }) },
   });
-  vm.runInContext(fs.readFileSync(path.join(process.cwd(), "apps-script/Jarvis.gs"), "utf8").replace("var OWNER_NAME = '책임'", "var OWNER_NAME = '홍길동 <책임>'"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(process.cwd(), "apps-script/Jarvis.gs"), "utf8").replace("var OWNER_NAME = '책임'", "var OWNER_NAME = '홍길동 <책임>'").replace("var TEAM_TO = ''", `var TEAM_TO = '${team}'`), ctx);
   return {
     mails, triggers, call: (fn: string) => vm.runInContext(`${fn}()`, ctx),
     /** 다음 1회성 예약 시각으로 이동해 실행 */
@@ -138,7 +155,7 @@ describe("자비스 발송 스크립트 (apps-script/Jarvis.gs)", () => {
     process.env.GOOGLE_SHEETS_SPREADSHEET_ID = "x";
     __setClient(fake.client);
     const b = computeBrief(base(), { now: NOW });
-    const row = { key: b.key, subject: b.subject, topic: b.future!.name, createdAt: "t", text: renderBriefText(b), html: renderBriefHtml(b).padEnd(60_000, " ") };
+    const row = { key: b.key, subject: b.subject, topic: b.future!.name, createdAt: "t", text: renderBriefText(b), html: renderBriefHtml(b).padEnd(60_000, " "), images: { mix: "QUJD".repeat(20_000), shift: "QQ==" } };
     await upsertBriefRow(row);
     await upsertBriefRow(row); // 다시 만들어도 한 줄
     expect(await listBriefTopics()).toEqual([{ key: "2026-12-28", topic: "휴머노이드" }]);
@@ -158,8 +175,21 @@ describe("자비스 발송 스크립트 (apps-script/Jarvis.gs)", () => {
     expect(j.mails[0].htmlBody).toContain("홍길동 &lt;책임&gt;의 인텔리전트 자비스");
     expect(j.mails[0].htmlBody).toContain("</html>");
     expect(j.mails[0].htmlBody! + j.mails[0].body).not.toContain("{{OWNER}}");
+    expect(j.mails[0].inlineImages).toEqual({ mix: { n: 80_000, type: "image/png", name: "mix.png" }, shift: { n: 4, type: "image/png", name: "shift.png" } });
     j.call("jarvisDeliver");
     expect(j.mails).toHaveLength(1);
+  });
+
+  it("팀 주소를 넣으면 월요일 메일은 팀으로, 시험·장애 알림은 본인에게만", async () => {
+    const j = runJarvis(await seed(), "2026-12-27T20:20:00Z", "team@example.com");
+    j.call("sendJarvisTest");
+    j.call("jarvisWakeUp");
+    j.next();
+    expect(j.mails.map((m) => m.to)).toEqual(["me@example.com", "team@example.com"]);
+    const none = runJarvis([["발송일(월)"]], "2026-12-27T20:20:00Z", "team@example.com");
+    none.call("jarvisWakeUp");
+    for (let i = 0; i < 7; i++) none.next();
+    expect(none.mails.map((m) => m.to)).toEqual(["me@example.com"]);
   });
 
   it("브리핑이 없으면 30분씩 기다리다가 알림 메일을 보내고 멈춤", () => {

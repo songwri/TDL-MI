@@ -6,15 +6,19 @@
  * 설치: Apps Script 편집기 왼쪽 "파일" 옆 + > 스크립트 > 이름 Jarvis > 이 코드를 전부 붙여 넣기 > 아래 두 값 입력 > 저장
  *       > 위쪽 함수 목록에서 installJarvis 선택 > 실행 > 권한 허용
  *       Code.gs 는 건드리지 않습니다. 다시 배포할 필요도 없습니다.
- * 시험: sendJarvisTest 를 실행하면 지금 준비된 브리핑을 바로 한 통 받습니다.
+ * 시험: sendJarvisTest 를 실행하면 지금 준비된 브리핑을 본인만 한 통 받습니다. (팀 주소를 적어 둔 뒤에도 본인에게만 갑니다)
+ * 팀 발송: 검수가 끝나면 TEAM_TO 에 팀 주소를 적고 저장합니다. 다음 월요일부터 팀 전원에게 갑니다.
  * 중지: stopJarvis 를 실행합니다.
  */
 
-// 브리핑에서 부를 이름. 예: '홍길동 책임'
+// 메일 맨 위에 '○○의 인텔리전트 자비스' 로 표시할 이름. 예: '홍길동 책임'
 var OWNER_NAME = '책임';
 
-// 받을 메일 주소. 비워 두면 이 스크립트를 설치한 구글 계정으로 보냅니다. 여러 명은 쉼표로 구분
+// 검수용 메일을 받을 본인 주소. 비워 두면 이 스크립트를 설치한 구글 계정으로 보냅니다
 var MAIL_TO = '';
+
+// 팀 발송 주소. 비어 있는 동안은 본인에게만 갑니다. 여러 명은 쉼표로 구분하거나 팀 메일링 주소 하나
+var TEAM_TO = '';
 
 var JARVIS_SHEET = 'Weekly_Briefs';
 var JARVIS_TZ = 'Asia/Seoul';
@@ -24,7 +28,7 @@ function installJarvis() {
   // 매주 월요일 5~6시 사이에 깨어나, 그날 7시 30분 발송을 예약한다 (주간 예약만으로는 30분을 정확히 맞출 수 없음)
   ScriptApp.newTrigger('jarvisWakeUp').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(5).inTimezone(JARVIS_TZ).create();
   // 메일 권한을 지금 받아 두고, 받는 주소를 기록으로 보여 준다
-  Logger.log('설치 완료. 매주 월요일 7시 30분쯤 ' + jarvisTo_() + ' 로 보냅니다. (오늘 남은 발송 한도 ' + MailApp.getRemainingDailyQuota() + '통)');
+  Logger.log('설치 완료. 매주 월요일 7시 30분쯤 ' + (TEAM_TO || jarvisMe_()) + ' 로 보냅니다. (오늘 남은 발송 한도 ' + MailApp.getRemainingDailyQuota() + '통)');
 }
 
 function stopJarvis() {
@@ -47,7 +51,7 @@ function jarvisDeliver() {
   if (props.getProperty('JARVIS_SENT') === key) return; // 같은 주에 두 번 보내지 않는다
   var brief = jarvisFind_(key);
   if (brief) {
-    jarvisSend_(brief, '');
+    jarvisSend_(brief, TEAM_TO || jarvisMe_(), '');
     props.setProperty('JARVIS_SENT', key);
     return;
   }
@@ -58,18 +62,18 @@ function jarvisDeliver() {
     ScriptApp.newTrigger('jarvisDeliver').timeBased().after(30 * 60 * 1000).create();
     return;
   }
-  MailApp.sendEmail({ to: jarvisTo_(), name: '자비스', subject: '[자비스] 이번 주 브리핑을 준비하지 못했습니다', body: OWNER_NAME + '님, 시트에 오늘 날짜(' + key + ')의 브리핑이 없습니다.\nGitHub 저장소의 Actions > weekly-brief 실행 결과를 확인해 주세요.' });
+  MailApp.sendEmail({ to: jarvisMe_(), name: '자비스', subject: '[자비스] 이번 주 브리핑을 준비하지 못했습니다', body: '시트에 오늘 날짜(' + key + ')의 브리핑이 없습니다.\nGitHub 저장소의 Actions > weekly-brief 실행 결과를 확인해 주세요.' });
 }
 
 /** 시험 발송: 가장 최근 브리핑을 지금 보낸다 (월요일 발송에는 영향 없음) */
 function sendJarvisTest() {
   var brief = jarvisFind_(null);
   if (!brief) throw new Error('시트 ' + JARVIS_SHEET + ' 탭에 브리핑이 없습니다. GitHub Actions 의 weekly-brief 를 먼저 한 번 실행해 주세요.');
-  jarvisSend_(brief, '(시험) ');
-  Logger.log(brief.key + ' 브리핑을 ' + jarvisTo_() + ' 로 보냈습니다.');
+  jarvisSend_(brief, jarvisMe_(), '(시험) ');
+  Logger.log(brief.key + ' 브리핑을 ' + jarvisMe_() + ' 로 보냈습니다.');
 }
 
-function jarvisTo_() {
+function jarvisMe_() {
   return MAIL_TO || Session.getEffectiveUser().getEmail();
 }
 
@@ -83,25 +87,31 @@ function jarvisClear_(name) {
   });
 }
 
-// key 가 null 이면 마지막 줄. 열: 발송일, 제목, 해설 주제, 생성일시, 글자 버전, HTML 3칸
+// key 가 null 이면 마지막 줄. 열: 발송일, 제목, 해설 주제, 생성일시, 글자 버전, HTML 3칸, 이미지 10칸
 function jarvisFind_(key) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(JARVIS_SHEET);
   if (!sheet || sheet.getLastRow() < 2) return null;
-  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
-  for (var i = rows.length - 1; i >= 0; i--) {
-    var r = rows[i];
-    if (r[0] && (key === null || String(r[0]) === key)) return { key: String(r[0]), subject: String(r[1]), text: String(r[4]), html: String(r[5]) + String(r[6]) + String(r[7]) };
+  var keys = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+  for (var i = keys.length - 1; i >= 0; i--) {
+    if (!keys[i][0] || (key !== null && String(keys[i][0]) !== key)) continue;
+    var r = sheet.getRange(i + 2, 1, 1, Math.min(18, sheet.getMaxColumns())).getValues()[0];
+    return { key: String(r[0]), subject: String(r[1]), text: String(r[4]), html: r.slice(5, 8).join(''), images: JSON.parse(r.slice(8).join('') || '{}') };
   }
   return null;
 }
 
-function jarvisSend_(brief, prefix) {
+function jarvisSend_(brief, to, prefix) {
+  var images = {};
+  Object.keys(brief.images).forEach(function (id) {
+    images[id] = Utilities.newBlob(Utilities.base64Decode(brief.images[id]), 'image/png', id + '.png');
+  });
   var safe = OWNER_NAME.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   MailApp.sendEmail({
-    to: jarvisTo_(),
+    to: to,
     name: '자비스',
     subject: prefix + brief.subject,
     body: brief.text.split('{{OWNER}}').join(OWNER_NAME),
-    htmlBody: brief.html.split('{{OWNER}}').join(safe)
+    htmlBody: brief.html.split('{{OWNER}}').join(safe),
+    inlineImages: images
   });
 }

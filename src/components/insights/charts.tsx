@@ -1,22 +1,17 @@
 "use client";
 
 import { useMemo } from "react";
-import { NEUTRALS, RAMP } from "@/config/brand";
+import { RAMP, SIGNAL_COLORS } from "@/config/brand";
 import { CURVE_STAGES, STAGE_SIGNALS, type StageKey } from "@/config/insights";
 import type { HypePoint, InsightsData, Mover } from "@/lib/insights/compute";
+import { stackLabels } from "@/lib/insights/labels";
 import type { Indicator } from "@/lib/indicators";
 import { TipRow, catColor, rampColor, type useTip } from "@/components/report/parts";
 
 type TipApi = ReturnType<typeof useTip>;
 
 /** 단계 신호 색: 성숙 순서대로 파랑이 진해지고, '리스크·과제'만 회색 (색과 함께 항상 이름 표시) */
-export const SIGNAL_COLOR: Record<StageKey, string> = {
-  launch: RAMP[1],
-  invest: RAMP[2],
-  doubt: NEUTRALS.mid,
-  pilot: RAMP[4],
-  adopt: RAMP[5],
-};
+export const SIGNAL_COLOR: Record<StageKey, string> = SIGNAL_COLORS;
 export const SIGNAL_ORDER: StageKey[] = ["launch", "invest", "pilot", "adopt", "doubt"];
 export const signalLabel = (k: StageKey) => STAGE_SIGNALS.find((s) => s.key === k)!.label;
 
@@ -86,29 +81,9 @@ function layoutPoints(points: HypePoint[], curve: (x: number) => number) {
     const r = Math.min(11, 5 + Math.sqrt(p.count) * 1.1);
     return { p, cx, cy, tx: cx, ty: cy, r };
   });
-  type Line = { x1: number; y1: number; x2: number; y2: number };
-  const labels = new Map<string, { x: number; y: number; anchor: "middle" | "start" | "end"; line?: Line }>();
-  // 이름표는 원 바로 위 수직선상에 둔다. 왼쪽 → 오른쪽(성숙도 순)으로 놓으며, 앞 이름표와 가로로 겹치면
-  // 한 칸씩 위로 올려 계단을 만든다. 겹쳐도 계단 순서가 곧 성숙도 순서이고, 가는 수직선이 자기 원과 잇는다.
-  const GAP = 15, h = 15;
-  const placed: { d: (typeof dots)[number]; y: number; x0: number; x1: number }[] = [];
-  for (const d of dots) {
-    const w = textW(d.p.name) + 8;
-    const x0 = Math.max(0, Math.min(W - w, d.cx - w / 2)), x1 = x0 + w;
-    const yAt = (t: number) => d.cy - d.r - 8 - t * GAP;
-    const bad = (y: number) =>
-      // 앞 이름표·이웃 원과 겹치면 안 되고, 바로 옆 순서(가까운 원)의 이름표보다는 반드시 위여야 순서가 보인다
-      placed.some((q) => q.x0 < x1 && q.x1 > x0 && (Math.abs(q.y - y) < GAP - 1 || (Math.abs(q.d.cx - d.cx) < 40 && y > q.y - GAP + 1))) ||
-      dots.some((o) => o !== d && o.cx + o.r > x0 && o.cx - o.r < x1 && o.cy + o.r > y - h + 3 && o.cy - o.r < y + 3);
-    let t = 0;
-    while (t < 20 && yAt(t) > 12 && bad(yAt(t))) t++;
-    if (yAt(t) <= 12) { t = 0; while (t < 20 && bad(yAt(t))) t++; } // 위쪽이 모자라면 겹침만 피한다
-    placed.push({ d, y: yAt(Math.min(t, 20)), x0, x1 });
-  }
-  for (const { d, y, x0, x1 } of placed) {
-    labels.set(d.p.name, { x: (x0 + x1) / 2, y, anchor: "middle", line: y < d.cy - d.r - 14 ? { x1: d.cx, y1: d.cy - d.r, x2: d.cx, y2: y + 5 } : undefined });
-  }
-  return dots.map((d) => ({ ...d, label: labels.get(d.p.name)! }));
+  // 이름표는 원 바로 위 수직선상에 성숙도 순서대로 계단처럼 쌓는다 (브리핑 메일과 같은 함수)
+  const labels = stackLabels(dots.map((d) => ({ cx: d.cx, cy: d.cy, r: d.r, w: textW(d.p.name) + 8 })), W);
+  return dots.map((d, i) => ({ ...d, label: labels[i] }));
 }
 
 export function HypeMap({ points, curve, selected, onSelect, tip }: { points: HypePoint[]; curve: (x: number) => number; selected?: string; onSelect: (name: string) => void; tip: TipApi }) {

@@ -1,10 +1,12 @@
 import { COLORS as C } from "@/config/brand";
 import { OWNER } from "@/config/jarvis";
+import { CHART_W } from "@/lib/charts/svg";
 import { FONT, css, link, row, spacer, t, table, td, tr } from "@/lib/email/inline";
 import { parseRich, stripRich } from "@/lib/report/rich";
-import type { TechShift, WeeklyBrief } from "./compute";
+import { briefCharts, type BriefChartId } from "./charts";
+import type { WeeklyBrief } from "./compute";
 
-/** 자비스 브리핑 메일. 리포트 템플릿과 같은 규칙(table + 인라인 스타일, 이미지·div·SVG 없음, 640px) */
+/** 자비스 브리핑 메일. 리포트 템플릿과 같은 규칙(table + 인라인 스타일, div·SVG 없음, 640px). 다이어그램은 PNG 로 메일에 첨부한다 */
 const WIDTH = 640, PAD = 32;
 const txt = (size: number, color: string = C.ink, extra: Record<string, string | number> = {}) => ({ fontSize: size, lineHeight: `${Math.round(size * 1.7)}px`, color, ...extra });
 const rich = (s: string) => parseRich(s).map((p) => (p.hl ? `<span style="${css({ fontWeight: "bold", backgroundColor: "#FFEDA8", padding: "0 2px" })}">${t(p.text)}</span>` : t(p.text))).join("");
@@ -14,20 +16,27 @@ const kst = (iso: string) => {
   const d = new Date(Date.parse(iso) + 9 * 3600_000);
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 };
-const KIND: Record<TechShift["kind"], string> = { new: "새로 등장", up: "늘어남", down: "줄어듦", flat: "비슷함" };
 
 const section = (title: string, body: string) =>
   row(table(row(t(title), { style: { ...txt(17, C.ink, { fontWeight: "bold" }), paddingBottom: 8, borderBottom: `1px solid ${C.ink}` } }) + spacer(8) + row(body)), { style: { padding: `28px ${PAD}px 0` } });
 const lines = (items: string[], mark: (i: number) => string) =>
   table(items.map((s, i) => tr(td(t(mark(i)), { width: 22, style: { ...txt(14, C.brand, { fontWeight: "bold" }), paddingTop: 6 } }) + td(rich(s), { style: { ...txt(14), paddingTop: 6 } }))).join(""));
 
-function shiftTable(b: WeeklyBrief): string {
-  const cell = (s: string, right = false, extra: Record<string, string | number> = {}) => td(s, { align: right ? "right" : "left", style: { ...txt(13), padding: "6px 8px", borderBottom: `1px solid ${C.line}`, ...extra } });
-  const head = ["기술", "지난주", `앞 ${b.priorWeeks}주 평균`, "변화"].map((h, i) => td(h, { bgcolor: C.head, align: i ? "right" : "left", style: { ...txt(12, C.sub, { fontWeight: "bold" }), padding: "6px 8px" } })).join("");
-  return table(tr(head) + b.shifts.map((s) => tr(cell(t(s.name)) + cell(`${s.now}건`, true, { fontWeight: "bold" }) + cell(`${s.avg}건`, true, { color: C.sub }) + cell(KIND[s.kind], true, s.kind === "up" || s.kind === "new" ? { color: C.brand, fontWeight: "bold" } : { color: C.sub }))).join(""));
-}
+/** 이미지 주소: 메일은 첨부 이미지(cid:), 미리보기는 data: 주소 */
+export const cidSrc = (id: BriefChartId) => `cid:${id}`;
 
-export function renderBriefHtml(b: WeeklyBrief): string {
+export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => string = cidSrc): string {
+  const charts = new Map(briefCharts(b).map((c) => [c.id, c]));
+  const figure = (id: BriefChartId, title: string, note: string) => {
+    const c = charts.get(id);
+    return c
+      ? table(
+          row(t(title), { style: { ...txt(14, C.ink, { fontWeight: "bold" }), padding: "14px 0 6px" } }) +
+            row(`<img src="${t(src(id))}" width="${CHART_W}" height="${c.height}" alt="${t(c.alt)}" style="${css({ display: "block", width: "100%", maxWidth: CHART_W, height: "auto", border: 0 })}">`) +
+            row(t(note), { style: { ...txt(12, C.sub), padding: "4px 0 6px" } }),
+        )
+      : "";
+  };
   const picks = b.picks
     .map((p, i) =>
       row(
@@ -42,13 +51,15 @@ export function renderBriefHtml(b: WeeklyBrief): string {
   const f = b.future;
   const inner =
     row(
-      `<span style="${css({ fontSize: 12, lineHeight: "20px", color: "#F0D9D6" })}">${OWNER}의 인텔리전트 자비스</span><br><span style="${css({ fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">월요일 물류 브리핑</span><br><span style="${css({ fontSize: 13, lineHeight: "22px", color: "#FFFFFF" })}">${md(b.from)} ~ ${md(b.to)} · 수집 기사 ${b.total}건${b.avgTotal !== null ? ` (앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건)` : ""}</span>`,
+      `<span style="${css({ fontSize: 12, lineHeight: "20px", color: "#FBE9E7" })}">${OWNER}의 인텔리전트 자비스</span><br><span style="${css({ fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">월요일 물류 브리핑</span><br><span style="${css({ fontSize: 13, lineHeight: "22px", color: "#FFFFFF" })}">${md(b.from)} ~ ${md(b.to)} · 수집 기사 ${b.total}건${b.avgTotal !== null ? ` (앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건)` : ""}</span>`,
       { bgcolor: C.brand, style: { padding: `22px ${PAD}px` } },
     ) +
     row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } }) +
     section("1분 보고", lines(b.headlines, () => "·")) +
     (b.picks.length ? section("무엇이 중요했나", table(picks)) : "") +
-    section("무엇이 달라지고 있나", (b.priorWeeks && b.shifts.length ? shiftTable(b) + table(spacer(6)) : "") + lines(b.changes, () => "·")) +
+    section("무엇이 달라지고 있나", lines(b.changes, () => "·") +
+        figure("shift", "기술별 기사 수 변화", `앞 ${b.priorWeeks}주의 주 평균과 지난주를 비교했습니다. 회색 점에서 멀수록 변화가 큽니다.`) +
+        figure("mix", "지난주 기사의 성격", "기사마다 대표 성격 하나로 나눴습니다. 파란색이 진할수록 실제 도입에 가까운 소식입니다.")) +
     (f
       ? section(
           `미래물류 한 토막: ${f.name}`,
@@ -56,10 +67,10 @@ export function renderBriefHtml(b: WeeklyBrief): string {
             row(t(f.note.what), { style: txt(14, C.ink, { fontWeight: "bold" }) }) +
               row(t(f.note.next), { style: { ...txt(14), paddingTop: 6 } }) +
               row(t(`${f.reason}${f.stage ? ` · 최근 6개월 수집 기사 기준 위치는 '${f.stage}'` : ""}`), { style: { ...txt(12, C.sub), paddingTop: 6 } }),
-          ),
+          ) + figure("curve", "기술 성숙도 곡선에서 본 위치", "최근 6개월 수집 기사의 표현(공개·투자·실증·도입 등)으로 자체 판정한 위치이며, 외부 기관의 평가가 아닙니다."),
         )
       : "") +
-    (b.questions.length ? section("이번 주에 던져 볼 질문", lines(b.questions, (i) => `${i + 1}.`)) : "") +
+    (b.questions.length ? section("함께 생각해 볼 질문", lines(b.questions, (i) => `${i + 1}.`)) : "") +
     row(t(b.closer), { style: { ...txt(14), padding: `28px ${PAD}px 0` } }) +
     row("— 자비스 드림", { style: { ...txt(14, C.sub), padding: `2px ${PAD}px 0` } }) +
     row(t("수집 기사의 제목과 요약을 프로그램이 집계해 자동으로 작성했습니다. 기사 수는 수집한 매체 안에서 센 것이며 시장 전체를 뜻하지 않습니다. '미래물류 한 토막'은 미리 써 둔 일반 해설로 특정 기사의 내용이 아닙니다."), {
@@ -76,6 +87,6 @@ export function renderBriefText(b: WeeklyBrief): string {
   if (b.picks.length) out.push("", "[무엇이 중요했나]", ...b.picks.flatMap((p, i) => [`${i + 1}. ${p.title} (${p.source}, ${kst(p.publishedAt)})`, ...(p.summary ? [`   ${p.summary}`] : []), `   ${p.link}`]));
   out.push("", "[무엇이 달라지고 있나]", ...b.changes.map((s) => `· ${stripRich(s)}`));
   if (b.future) out.push("", `[미래물류 한 토막: ${b.future.name}]`, b.future.note.what, b.future.note.next);
-  if (b.questions.length) out.push("", "[이번 주에 던져 볼 질문]", ...b.questions.map((s, i) => `${i + 1}. ${s}`));
+  if (b.questions.length) out.push("", "[함께 생각해 볼 질문]", ...b.questions.map((s, i) => `${i + 1}. ${s}`));
   return [...out, "", b.closer, "— 자비스 드림"].join("\n");
 }

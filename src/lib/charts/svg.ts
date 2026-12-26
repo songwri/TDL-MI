@@ -56,7 +56,7 @@ export function fit(s: string, maxPx: number, size: number): string {
   return out.trimEnd() + "…";
 }
 
-const T = (x: number, y: number, s: string, o: { size?: number; weight?: number; fill?: string; anchor?: "start" | "middle" | "end" } = {}) =>
+export const T = (x: number, y: number, s: string, o: { size?: number; weight?: number; fill?: string; anchor?: "start" | "middle" | "end" } = {}) =>
   `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${o.size ?? 12}" font-weight="${o.weight ?? 400}" fill="${o.fill ?? INK}" text-anchor="${o.anchor ?? "start"}">${esc(s)}</text>`;
 
 /** 한쪽 또는 양쪽 끝만 둥근 막대 */
@@ -85,7 +85,7 @@ function legendRow(items: { label: string; color: string; note?: string }[], y: 
   return { svg: parts.join(""), bottom: row + 8 };
 }
 
-const wrap = (w: number, h: number, body: string, label: string) =>
+export const wrap = (w: number, h: number, body: string, label: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${Math.ceil(h)}" viewBox="0 0 ${w} ${Math.ceil(h)}" role="img" aria-label="${esc(label)}"><rect width="100%" height="100%" fill="#FFFFFF"/>${body}</svg>`;
 
 /** 3) 인사이트 맵: 주제 ↔ 근거 기사 */

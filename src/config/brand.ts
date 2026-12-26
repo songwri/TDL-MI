@@ -44,3 +44,6 @@ export const CATEGORY_COLORS: Record<string, string> = {
 export const RAMP = ["#CDE2FB", "#9EC5F4", "#6DA7EC", "#3987E5", "#1C5CAB", "#104281"] as const;
 
 export const NEUTRALS = { strong: "#52514E", mid: "#A9A7A0", light: "#D6D4CC" } as const;
+
+/** 단계 신호 색 (대시보드·브리핑 메일 공용): 성숙 순서대로 파랑이 진해지고, 리스크만 회색 (색과 함께 항상 이름 표시) */
+export const SIGNAL_COLORS = { launch: RAMP[2], invest: RAMP[3], doubt: NEUTRALS.mid, pilot: RAMP[4], adopt: RAMP[5] } as const;

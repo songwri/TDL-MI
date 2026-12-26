@@ -1,5 +1,5 @@
 import { CL_RELEVANCE, PEERS, TRACKED_TECH, type StageKey } from "@/config/insights";
-import { CLOSERS, FUTURE_NOTES, OPENERS, OWNER, type FutureNote } from "@/config/jarvis";
+import { CLOSERS, FUTURE_NOTES, OPENERS, type FutureNote } from "@/config/jarvis";
 import { computeInsights, detectSignals, primarySignal, weekStart } from "@/lib/insights/compute";
 import { tokenize } from "@/lib/mi";
 import { extractKeywords, isPersonalNews } from "@/lib/mi/matcher";
@@ -58,6 +58,10 @@ export interface WeeklyBrief {
   priorWeeks: number;
   picks: BriefPick[];
   shifts: TechShift[];
+  /** 지난주 기사 성격 (원그래프). prior 는 앞 4주 비중(%), 비교할 과거가 없으면 null */
+  mix: { key: StageKey | "none"; count: number; pct: number; prior: number | null }[];
+  /** 성숙도 곡선 위 기술 (최근 6개월, 단계 신호 3건 이상). lastWeek = 지난주 기사에 나온 기술 */
+  curve: { name: string; x: number; count: number; lastWeek: boolean }[];
   /** 달라진 점 해설 */
   changes: string[];
   future: { name: string; note: FutureNote; /** 단계 신호가 10건 이상 쌓였을 때만 말한다 */ stage?: string; reason: string } | null;
@@ -184,6 +188,8 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
     return { n: s.filter((i) => i.signal === k).length, base: s.length, pct: s.length ? Math.round((s.filter((i) => i.signal === k).length / s.length) * 100) : 0 };
   };
   const risk = share(week, "doubt");
+  const pctOf = (xs: Item[], k: StageKey | "none") => (xs.length ? Math.round((xs.filter((i) => i.signal === k).length / xs.length) * 100) : 0);
+  const mix = (["launch", "invest", "pilot", "adopt", "doubt", "none"] as const).map((k) => ({ key: k, count: week.filter((i) => i.signal === k).length, pct: pctOf(week, k), prior: priorWeeks ? pctOf(prior, k) : null }));
 
   const changes: string[] = [];
   if (!week.length) changes.push("지난주에 수집된 기사가 없습니다. 수집 작업이 멈췄는지 먼저 확인해 주세요.");
@@ -194,11 +200,11 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
     }
     if (falling[0]) changes.push(`**${falling[0].name}**${josa(falling[0].name, "은", "는")} 주 평균 ${falling[0].avg}건에서 ${falling[0].now}건으로 줄었습니다. 관심이 식은 것인지 한 주의 공백인지는 다음 주에 다시 보겠습니다.`);
     if (fresh.length) changes.push(`${fresh.slice(0, 3).map((s) => s.name).join(", ")}${josa(fresh.slice(0, 3).at(-1)!.name, "이", "가")} 앞 ${priorWeeks}주 동안 없다가 지난주 ${fresh.length > 1 ? "1건씩" : "1건"} 나왔습니다.`);
-    const moves = (["adopt", "pilot", "invest", "launch", "doubt"] as StageKey[])
-      .map((k) => ({ k, now: share(week, k), was: share(prior, k) }))
-      .filter((m) => m.now.base >= 5 && m.was.base >= 10 && Math.abs(m.now.pct - m.was.pct) >= 10)
-      .sort((a, b) => Math.abs(b.now.pct - b.was.pct) - Math.abs(a.now.pct - a.was.pct));
-    if (moves[0]) changes.push(`기사 성격에서는 **${SIGNAL_TEXT[moves[0].k]}** 신호의 비중이 ${moves[0].was.pct}%에서 ${moves[0].now.pct}%로 ${moves[0].now.pct > moves[0].was.pct ? "커졌습니다" : "작아졌습니다"}(지난주 ${moves[0].now.base}건 중 ${moves[0].now.n}건).`);
+    // 원그래프와 같은 값(전체 기사 기준 비중)을 쓴다
+    const move = week.length >= 5 && prior.length >= 10
+      ? mix.filter((m) => m.key !== "none" && Math.abs(m.pct - m.prior!) >= 10).sort((a, b) => Math.abs(b.pct - b.prior!) - Math.abs(a.pct - a.prior!))[0]
+      : undefined;
+    if (move) changes.push(`기사 성격에서는 **${SIGNAL_TEXT[move.key as StageKey]}** 소식의 비중이 ${move.prior}%에서 ${move.pct}%로 ${move.pct > move.prior! ? "커졌습니다" : "작아졌습니다"}(지난주 ${week.length}건 중 ${move.count}건).`);
     if (!changes.length) changes.push("기술별 기사 수와 기사 성격 모두 앞 4주와 큰 차이가 없습니다. 흐름이 이어진 한 주입니다.");
   }
 
@@ -207,7 +213,9 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   const order = [...new Set([...rising.map((s) => s.name), ...byNow.map((s) => s.name)])].filter((n) => FUTURE_NOTES[n]);
   const pool = TRACKED_TECH.map((t) => t.name).filter((n) => FUTURE_NOTES[n] && !recent.has(n));
   const topic = order.find((n) => !recent.has(n)) ?? pool[seed % Math.max(1, pool.length)] ?? order[0];
-  const hype = computeInsights(articles, { now }).hype.find((h) => h.name === topic);
+  const allHype = computeInsights(articles, { now }).hype;
+  const hype = allHype.find((h) => h.name === topic);
+  const curve = allHype.filter((h) => h.confident).map((h) => ({ name: h.name, x: h.x, count: h.count, lastWeek: countOf(week, h.name) > 0 }));
   const topicNow = allShifts.find((s) => s.name === topic)?.now ?? 0;
   const future = topic
     ? { name: topic, note: FUTURE_NOTES[topic], stage: hype && hype.signalTotal >= 10 ? hype.stage : undefined, reason: topicNow ? `지난주 기사 ${topicNow}건에 등장` : "지난주 기사에는 없었지만 알아 둘 주제" }
@@ -218,10 +226,10 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   if (week.length) {
     headlines.push(
       star
-        ? `지난주의 주인공은 **${star.name}**입니다. 관련 기사가 ${star.now}건 나왔습니다${priorWeeks ? `(앞 ${priorWeeks}주 평균 ${star.avg}건)` : ""}.`
+        ? `지난주 가장 주목받은 기술은 **${star.name}**입니다. 관련 기사가 ${star.now}건 나왔습니다${priorWeeks ? `(앞 ${priorWeeks}주 평균 ${star.avg}건)` : ""}.`
         : `지난주 수집 기사 ${week.length}건 가운데 추적 기술을 다룬 기사는 없었습니다.`,
     );
-    if (picks[0]) headlines.push(`한 건만 읽으신다면 이 기사입니다: **${picks[0].title}**`);
+    if (picks[0]) headlines.push(`가장 먼저 보실 기사: **${picks[0].title}**`);
     const peerCounts = PEERS.filter((p) => !p.self).map((p) => ({ n: p.name, c: week.filter((i) => i.peers.includes(p.name)).length })).filter((p) => p.c).sort((a, b) => b.c - a.c);
     if (risk.n) headlines.push(`중단·지연·갈등 같은 리스크 신호 기사가 ${risk.n}건 있었습니다.`);
     if (peerCounts.length) headlines.push(`동종사 소식: ${peerCounts.slice(0, 3).map((p) => `**${p.n}** ${p.c}건`).join(", ")}`);
@@ -231,20 +239,21 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   const questions: string[] = [];
   if (future) questions.push(future.note.ask);
   const riskPick = picks.find((p) => p.signal === "doubt");
-  if (riskPick) questions.push(`"${riskPick.title}" 같은 일이 우리 센터나 고객사에서 생긴다면 누가 먼저 알게 됩니까?`);
+  if (riskPick) questions.push(`"${riskPick.title}" 소식과 비슷한 상황이 우리 센터나 고객사에서 생긴다면 어떤 준비가 필요할까요?`);
   const peerPick = picks.find((p) => p !== riskPick && p.peers.some((n) => !PEERS.find((x) => x.name === n)?.self));
   if (peerPick) {
     const n = peerPick.peers.find((x) => !PEERS.find((p) => p.name === x)?.self)!;
-    questions.push(`화주가 "${n}${josa(n, "은", "는")} 이렇게 한다던데요"라고 물으면 우리 답은 무엇입니까?`);
+    questions.push(`${n}의 이번 소식을 고객사가 문의한다면 우리는 어떤 답을 드릴 수 있을까요?`);
   }
 
   const mood = !week.length ? "quiet" : risk.base >= 5 && risk.pct >= 30 ? "risk" : avgTotal && week.length >= avgTotal * 1.3 ? "busy" : avgTotal && week.length <= avgTotal * 0.7 ? "quiet" : "normal";
   return {
     key, from, to,
-    subject: `[자비스] 월요일 물류 브리핑 · ${week.length && star ? `지난주의 주인공은 ${star.name}` : "지난주 정리"}`,
-    opener: `${OWNER}님, 좋은 아침입니다. ${OPENERS[mood][seed % OPENERS[mood].length]}`,
+    subject: `[자비스] 월요일 물류 브리핑 · ${week.length && star ? `지난주 가장 주목받은 기술은 ${star.name}` : "지난주 정리"}`,
+    opener: `안녕하세요. ${OPENERS[mood][seed % OPENERS[mood].length]}`,
     closer: CLOSERS[seed % CLOSERS.length],
     headlines, total: week.length, avgTotal, priorWeeks, picks,
+    mix, curve,
     shifts: [...new Set([...rising, ...fresh, ...falling, ...byNow])].slice(0, 7).sort((a, b) => b.now - a.now || b.avg - a.avg),
     changes, future, questions,
   };
