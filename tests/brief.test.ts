@@ -25,7 +25,7 @@ const base = () => [
   ...["2026-11-25", "2026-12-02", "2026-12-09", "2026-12-16"].flatMap((d, i) => [art(`소터 증설 소식 ${i}번째 현장`, d), art(`분류기 신제품 공개 행사 ${i}회차`, d), art(`AMR 시범 운영 ${i}단계`, d)]),
   // 지난주(12/21~12/27)
   art("휴머노이드 물류센터 투입 시범 운영 시작", "2026-12-21"),
-  art("물류센터 휴머노이드 투입 시범 운영 시작한다", "2026-12-22"),
+  art("물류센터 휴머노이드 투입 시범 운영 시작한다", "2026-12-22", { source: "다른 매체" }),
   art("휴머노이드 스타트업 투자 유치 성공", "2026-12-23"),
   art("CJ대한통운, 터미널 자동화 지연 우려", "2026-12-24", { summary: "CJ대한통운은 일정이 지연됐다고 밝혔다." }),
   art("AMR 도입 확대하는 유통사", "2026-12-25"),
@@ -58,6 +58,41 @@ describe("월요일 자비스 브리핑", () => {
     const cj = b.picks.find((p) => p.peers.includes("CJ대한통운"))!;
     expect(cj.signal).toBe("doubt");
     expect(b.questions.some((q) => q.includes(cj.title))).toBe(true);
+  });
+
+  // 2026-12-27 시험 메일에서 실제로 잘못 뽑힌 제목들
+  it("주요 기사: 학회·수상·국방은 빼고, 한 매체의 연재를 큰 소식으로 치지 않으며, 동종사와 사업 소식을 앞에 둠", () => {
+    const d = "2026-12-22", robot = { source: "로봇신문", keywords: ["피지컬 AI", "휴머노이드"] };
+    const b = computeBrief([
+      art("[제6회 국방로봇학회 학술대회] 초청강연 1, 2, 3, 4", d, { ...robot, summary: "피지컬 AI 실증과 도입 확대를 주제로 강연했다." }),
+      art("[제6회 국방로봇학회 학술대회] 초청강연 5, 6, 7, 8", d, robot),
+      art("여수광양항만공사, 공공혁신 최우수상 수상", d, { summary: "수상작은 '광양항 피지컬 AI 항만' 구축이다." }),
+      art("해군, 피지컬 AI 무인 전투체계 실증 확대", d),
+      art("특징주 로봇주 급등, 휴머노이드 양산 기대", d),
+      art("美 애질리티 로보틱스, 차세대 휴머노이드 로봇 '디짓 5' 공개", d),
+      art("민간에 열리는 국방물류시장, “물류기업의 새로운 성장 기회”", d, { summary: "군수 물류 위탁 계약이 늘고 있다." }),
+      art("한진, 대전 허브 자동 분류 설비 증설로 처리량 확대", d, { summary: "한진은 화주 물량 증가에 대응한다고 밝혔다." }),
+      art("대형 화주 물류센터 운영 입찰, 3PL 경쟁 치열", d),
+    ], { now: NOW });
+    const titles = b.picks.map((p) => p.title);
+    expect(titles[0]).toContain("한진");
+    expect(titles.join()).not.toMatch(/학회|최우수상|해군|특징주/);
+    expect(titles.join()).toContain("입찰"); // 추적 기술이 없어도 사업 소식이면 듦
+    expect(titles.join()).toContain("국방물류시장");
+    expect(b.skipped).toEqual({ "학회·강연": 1, "수상·인증 홍보": 1, 국방: 1, 주가: 1 });
+    const points = b.picks.map((p) => p.point).filter(Boolean);
+    expect(new Set(points).size).toBe(points.length);
+    expect(b.total).toBe(9); // 건수 집계는 그대로
+  });
+
+  it("비슷한 글자에 속지 않음: 화주가·수상운송·계약 수주", () => {
+    for (const t of ["AMR 도입한 화주가 늘었다, 물류센터 계약 확대", "AS/RS 갖춘 수상운송 터미널 구축 계약"]) expect(computeBrief([art(t, "2026-12-22")], { now: NOW }).picks).toHaveLength(1);
+  });
+
+  it("요약의 기자·기고자 표기를 지우고 문장 단위로 자름", () => {
+    expect(brief2("[제주=조규남 전문기자] 개막 이튿날 행사가 시작되었다.이번 대회는 이어진다.")).toBe("개막 이튿날 행사가 시작되었다. 이번 대회는 이어진다.");
+    expect(brief2("국방대학교 이정환 초빙교수국군 상비병력은 감소세에 있다.")).toBe("국군 상비병력은 감소세에 있다.");
+    expect(brief2("성장률은 3.5%다. [단독] 표기는 둔다.")).toBe("성장률은 3.5%다. [단독] 표기는 둔다.");
   });
 
   it("최근 해설한 주제는 건너뜀", () => {

@@ -50,7 +50,8 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
         link(`${i + 1}. ${t(p.title)}`, p.link, { ...txt(15, C.ink, { fontWeight: "bold" }), textDecoration: "underline" }) +
           `<br><span style="${css(txt(12, C.mute))}">${t(p.source)} · ${kst(p.publishedAt)}${p.original ? ` · ${t(p.original)}` : ""}</span>` +
           (p.summary ? `<br><span style="${css(txt(14))}">${t(p.summary)}</span>` : "") +
-          `<br><span style="${css(txt(12, C.brand))}">고른 이유: ${t(p.why)}</span>`,
+          (p.point ? `<br><span style="${css(txt(14, C.ink))}"><span style="${css({ fontWeight: "bold", color: C.brand })}">볼 점</span> ${t(p.point)}</span>` : "") +
+          `<br><span style="${css(txt(12, C.sub))}">고른 이유: ${t(p.why)}</span>`,
         { style: { padding: "12px 0", borderBottom: `1px solid ${C.line}` } },
       ),
     )
@@ -79,7 +80,7 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
     (b.questions.length ? section("함께 생각해 볼 질문", lines(b.questions, (i) => `${i + 1}.`)) : "") +
     row(t(b.closer), { style: { ...txt(14), padding: `28px ${PAD}px 0` } }) +
     row("— 자비스 드림", { style: { ...txt(14, C.sub), padding: `2px ${PAD}px 0` } }) +
-    row(t("수집 기사의 제목과 요약을 프로그램이 집계해 자동으로 작성했습니다. 기사 수는 수집한 매체 안에서 센 것이며 시장 전체를 뜻하지 않습니다. '미래물류 한 토막'은 미리 써 둔 일반 해설로 특정 기사의 내용이 아닙니다."), {
+    row(t("수집 기사의 제목과 요약을 프로그램이 집계해 자동으로 작성했습니다. 기사 수는 수집한 매체 안에서 센 것이며 시장 전체를 뜻하지 않습니다. 주요 기사는 동종사, 도입 단계, 수주·비용·규제·투자 내용을 기준으로 고르며 학회·수상·홍보성 기사는 뺍니다. '볼 점'과 '미래물류 한 토막'은 미리 써 둔 일반 안내로 특정 기사의 내용이 아닙니다."), {
       style: { ...txt(11, C.mute), padding: `20px ${PAD}px 28px` },
     });
   return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t(b.subject)}</title>
@@ -90,7 +91,7 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
 /** HTML 을 못 보는 메일 앱용 글자 버전 */
 export function renderBriefText(b: WeeklyBrief): string {
   const out = [`월요일 물류 브리핑 (${md(b.from)} ~ ${md(b.to)}, 기사 ${b.total}건)`, "", b.opener, "", "[1분 보고]", ...b.headlines.map((s) => `· ${stripRich(s)}`)];
-  if (b.picks.length) out.push("", "[무엇이 중요했나]", ...b.picks.flatMap((p, i) => [`${i + 1}. ${p.title} (${p.source}, ${kst(p.publishedAt)})`, ...(p.summary ? [`   ${p.summary}`] : []), `   ${p.link}`]));
+  if (b.picks.length) out.push("", "[무엇이 중요했나]", ...b.picks.flatMap((p, i) => [`${i + 1}. ${p.title} (${p.source}, ${kst(p.publishedAt)})`, ...(p.summary ? [`   ${p.summary}`] : []), ...(p.point ? [`   볼 점: ${p.point}`] : []), `   ${p.link}`]));
   out.push("", "[무엇이 달라지고 있나]", ...b.changes.map((s) => `· ${stripRich(s)}`));
   if (b.future) out.push("", `[미래물류 한 토막: ${b.future.name}]`, b.future.note.what, b.future.note.next);
   if (b.questions.length) out.push("", "[함께 생각해 볼 질문]", ...b.questions.map((s, i) => `${i + 1}. ${s}`));

@@ -43,7 +43,7 @@ async function main() {
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, `${b.key}.html`), html, "utf8");
   }
-  console.log(`브리핑 저장: ${b.key} · 지난주 기사 ${b.total}건 · 주요 기사 ${b.picks.length}건 · 다이어그램 ${Object.keys(images).length}개`);
+  console.log(`브리핑 저장: ${b.key} · 지난주 기사 ${b.total}건 · 주요 기사 ${b.picks.length}건 · 다이어그램 ${Object.keys(images).length}개 · 동종사 ${b.picks.filter((p) => p.peers.length).length}건 · 주요 기사에서 뺀 기사 ${JSON.stringify(b.skipped)}`);
 }
 
 main().catch((e) => {
