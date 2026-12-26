@@ -1,12 +1,14 @@
 import { CL_RELEVANCE, PEERS, TRACKED_TECH, type StageKey } from "@/config/insights";
 import { PEER_CAP, THEMES, THEME_BOOST } from "@/config/brief-themes";
-import { MIN_SCORE } from "@/config/brief-priority";
+import { ISSUE } from "@/config/brief-issues";
+import { MIN_SCORE, NOISE } from "@/config/brief-priority";
 import { CLOSERS, FUTURE_NOTES, OPENERS, type FutureNote } from "@/config/jarvis";
 import { computeInsights, detectSignals, primarySignal, weekStart } from "@/lib/insights/compute";
 import { tokenize } from "@/lib/mi";
 import { extractKeywords, isPersonalNews } from "@/lib/mi/matcher";
 import { subjectScore } from "@/lib/mi/subject";
 import type { Article } from "@/lib/types";
+import { detectIssues } from "./issues";
 import { josa } from "./josa";
 import { pointsFor, priority, type Priority } from "./priority";
 import { MATCH, pickTheme, type Story, type ThemePick } from "./theme";
@@ -68,6 +70,8 @@ export interface WeeklyBrief {
   shifts: TechShift[];
   /** 동종사별 지난주 건수 vs 앞 4주 평균 */
   peerShifts: TechShift[];
+  /** 새로 떠오른 이슈 (정해 둔 기술·초점 밖의 화제). articles 는 중요도 순 2건까지 */
+  issues: { label: string; now: number; avg: number; outlets: number; articles: { title: string; link: string; source: string }[] }[];
   /** 이번 주 초점 (src/config/brief-themes.ts) */
   theme: ThemePick;
   /** 초점 설명 한 줄. 초점이 없는 주는 빈 문자열 */
@@ -188,15 +192,21 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
     if (g) g.push(i);
     else groups.push([i]);
   }
+  // 학회·수상 같은 기사가 이슈를 만들지 않게 먼저 뺀다
+  const isNoise = (a: Article) => NOISE.some((n) => n.re.test(`${a.title} ${a.titleKo ?? ""}`) && !n.unless?.test(`${a.title} ${a.titleKo ?? ""}`));
+  const clean = (xs: Item[]) => xs.map((i) => i.a).filter((a) => !isNoise(a));
+  const found = detectIssues(groups.map(clean).filter((g) => g.length), clean(prior), priorWeeks);
+  const inIssue = (i: Item) => found.some((f) => f.ids.has(i.a.id));
+  const big = found.find((f) => f.now >= ISSUE.focusStories);
   const risingNames = new Set(rising.map((r) => r.name));
   const all = groups.map((g) => {
     const outlets = new Set(g.map((i) => i.a.source)).size - 1;
-    const rated = g.map((i) => ({ lead: i, others: outlets, ...priority({ ...i, rising: i.textTechs.some((t) => risingNames.has(t)), outlets }) }));
+    const rated = g.map((i) => ({ lead: i, others: outlets, ...priority({ ...i, rising: i.textTechs.some((t) => risingNames.has(t)), outlets, issue: inIssue(i) }) }));
     return rated.sort((x, y) => Number(y.eligible) - Number(x.eligible) || y.score - x.score || y.lead.a.summary.length - x.lead.a.summary.length)[0];
   });
   const isPeer = (i: Item) => i.peers.some((n) => !PEERS.find((p) => p.name === n)?.self);
   const story = (g: { lead: Item; score: number; angles: Priority["angles"] }): Story => ({
-    score: g.score, peer: isPeer(g.lead), signal: g.lead.signal, tech: g.lead.textTechs.length > 0, rising: g.lead.textTechs.some((t) => risingNames.has(t)), angles: g.angles,
+    score: g.score, peer: isPeer(g.lead), signal: g.lead.signal, tech: g.lead.textTechs.length > 0, rising: g.lead.textTechs.some((t) => risingNames.has(t)), issue: !!big?.ids.has(g.lead.a.id), angles: g.angles,
   });
   const good = all.filter((g) => g.eligible && g.score >= MIN_SCORE);
   // 앞 4주도 같은 원칙으로 거른 기사끼리 비중을 비교한다
@@ -222,6 +232,10 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   // 동종사 소식이 기준을 넘었는데 한 건도 못 들었으면 마지막 자리를 내준다
   const peerBest = scored.find((g) => isPeer(g.lead));
   if (peerBest && !chosen.some((g) => isPeer(g.lead))) chosen[chosen.length - 1] = peerBest;
+  const issues = found.map(({ label, now, avg, outlets, ids }) => ({
+    label, now, avg, outlets,
+    articles: [...all].filter((g) => ids.has(g.lead.a.id) && !g.noise).sort((x, y) => y.score - x.score).slice(0, 2).map(({ lead: { a } }) => ({ title: a.titleKo || a.title, link: a.link, source: a.source })),
+  }));
   const usedPoints = new Set<string>(future ? [future.note.ask] : []); // 해설 주제의 질문은 맨 아래 질문란에 나온다
   const picks: BriefPick[] = chosen.map(({ lead: { a, textTechs, techs, peers, signal }, others, angles }) => {
     const why = [
@@ -268,7 +282,9 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   }
 
   const T = THEMES[theme.key];
-  const focus = theme.key === "general" ? "" : theme.key === "tech"
+  const focus = theme.key === "general" ? "" : theme.key === "issue" && big
+    ? `**${big.label}** 소식이 지난주 ${big.now}건 나왔습니다(앞 ${priorWeeks}주 평균 ${big.avg}건, 매체 ${big.outlets}곳). ${T.lens}`
+    : theme.key === "tech"
     ? `지난주에는 ${rising.slice(0, 3).map((r) => `**${r.name}**`).join(", ")} 기사가 평소보다 늘었습니다. ${T.lens}`
     : `비즈니스 소식 ${good.length}건 가운데 ${theme.count}건(${theme.pct}%)이 이 주제였습니다${theme.prior === null ? "" : `(앞 ${priorWeeks}주 ${theme.prior}%)`}. ${T.lens}`;
 
@@ -277,6 +293,7 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   if (week.length) {
     if (picks[0]) headlines.push(`가장 먼저 보실 기사: **${picks[0].title}**`);
     const peerCounts = PEERS.filter((p) => !p.self).map((p) => ({ n: p.name, c: week.filter((i) => i.peers.includes(p.name)).length })).filter((p) => p.c).sort((a, b) => b.c - a.c);
+    if (issues.length) headlines.push(`새로 떠오른 이슈: ${issues.map((i) => `**${i.label}** ${i.now}건`).join(", ")}`);
     if (peerCounts.length) headlines.push(`동종사 소식: ${peerCounts.slice(0, 3).map((p) => `**${p.n}** ${p.c}건`).join(", ")}`);
     if (risk.n) {
       const top = scored.find((g) => g.lead.signal === "doubt")?.lead.a;
@@ -307,7 +324,7 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
     subject: `[자비스] 월요일 물류 브리핑 · ${T.label}${picks[0] ? `: ${short(picks[0].title, 34)}` : ""}`,
     opener: `안녕하세요. ${OPENERS[mood][seed % OPENERS[mood].length]}`,
     closer: CLOSERS[seed % CLOSERS.length],
-    headlines, total: week.length, avgTotal, priorWeeks, picks, skipped, theme, focus,
+    headlines, total: week.length, avgTotal, priorWeeks, picks, skipped, theme, focus, issues,
     peerShifts: PEERS.filter((p) => !p.self).map((p) => {
       const now = week.filter((i) => i.peers.includes(p.name)).length, avg = priorWeeks ? round1(prior.filter((i) => i.peers.includes(p.name)).length / priorWeeks) : 0;
       return { name: p.name, now, avg, kind: now > avg ? "up" as const : now < avg ? "down" as const : "flat" as const };

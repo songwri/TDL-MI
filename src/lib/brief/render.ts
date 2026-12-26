@@ -66,6 +66,21 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
   };
   // 초점에 따라 섹션 순서와 그림이 달라진다 (src/config/brief-themes.ts)
   const parts: Record<SectionKey, string> = {
+    issues: b.issues.length
+      ? section(
+          "새로 떠오른 이슈",
+          table(
+            row(t(`평소 다루던 기술·주제 밖에서, 앞 ${b.priorWeeks}주보다 갑자기 늘어난 표현을 자동으로 찾았습니다.`), { style: { ...txt(12, C.sub), paddingBottom: 4 } }) +
+              b.issues.map((i) =>
+                row(
+                  `<span style="${css({ fontSize: 17, lineHeight: "28px", fontWeight: "bold", color: C.brand })}">${t(i.label)}</span><br><span style="${css(txt(12, C.sub))}">지난주 ${i.now}건 · 앞 ${b.priorWeeks}주 평균 ${i.avg}건 · 매체 ${i.outlets}곳</span>` +
+                    i.articles.map((a) => `<br>${link(t(a.title), a.link, { ...txt(14), textDecoration: "underline" })} <span style="${css(txt(12, C.mute))}">${t(a.source)}</span>`).join(""),
+                  { style: { padding: "10px 0", borderBottom: `1px solid ${C.line}` } },
+                ),
+              ).join(""),
+          ),
+        )
+      : "",
     picks: b.picks.length ? section(theme.picksTitle, table(picks)) : "",
     changes: section("무엇이 달라지고 있나", lines(b.changes, () => "·") + theme.charts.map((c) => FIG[c]()).join("")),
     future: (f
@@ -107,6 +122,7 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
 export function renderBriefText(b: WeeklyBrief): string {
   const theme = THEMES[b.theme.key];
   const parts: Record<SectionKey, string[]> = {
+    issues: b.issues.length ? ["", "[새로 떠오른 이슈]", ...b.issues.flatMap((i) => [`· ${i.label}: 지난주 ${i.now}건 (앞 ${b.priorWeeks}주 평균 ${i.avg}건)`, ...i.articles.map((a) => `   ${a.title} (${a.source}) ${a.link}`)])] : [],
     picks: b.picks.length ? ["", `[${theme.picksTitle}]`, ...b.picks.flatMap((p, i) => [`${i + 1}. ${p.title} (${p.source}, ${kst(p.publishedAt)})`, ...(p.summary ? [`   ${p.summary}`] : []), ...(p.point ? [`   볼 점: ${p.point}`] : []), `   ${p.link}`])] : [],
     changes: ["", "[무엇이 달라지고 있나]", ...b.changes.map((s) => `· ${stripRich(s)}`)],
     future: b.future ? ["", `[미래물류 한 토막: ${b.future.name}]`, b.future.note.what, b.future.note.next] : [],

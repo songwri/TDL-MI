@@ -7,6 +7,7 @@ import { CLOSERS, FUTURE_NOTES, OPENERS } from "@/config/jarvis";
 import { briefCharts, briefImages } from "@/lib/brief/charts";
 import { brief2, computeBrief } from "@/lib/brief/compute";
 import { pickTheme, themeOfSubject } from "@/lib/brief/theme";
+import { stem } from "@/lib/brief/issues";
 import { josa } from "@/lib/brief/josa";
 import { renderBriefHtml, renderBriefText } from "@/lib/brief/render";
 import { upsertBriefRow, __setClient, listBriefTopics } from "@/lib/store/sheets";
@@ -104,6 +105,34 @@ describe("월요일 자비스 브리핑", () => {
     expect(computeBrief(peerWeek, { now: NOW, recentThemes: ["peer", "peer"] }).theme.key).not.toBe("peer");
     // 다시 돌려도 결과가 같다
     expect(computeBrief(peerWeek, { now: NOW }).subject).toBe(p.subject);
+  });
+
+  it("새로 떠오른 이슈: 목록에 없는 화제를 스스로 찾고, 크면 이번 주 초점이 됨", () => {
+    const words = ["부산 센터 냉방 공사 마무리", "전기 화물차 충전소 늘린다", "물류 인력 채용 설명회", "수입 신선식품 창고 부족", "포장재 재활용 의무화 논의", "화물 운송료 협상 시작"];
+    const past = ["2026-11-25", "2026-12-02", "2026-12-09", "2026-12-16"].flatMap((d, i) => words.map((w, k) => art(`${w} ${"가나다라"[i]}안`, d, { source: `매체${k % 3}` })));
+    const now = [
+      art("항만 적체 장기화, 수출 화물 발 묶였다", "2026-12-21", { source: "가" }), art("항만 적체에 납기 비상 걸린 화주", "2026-12-22", { source: "나" }),
+      art("컨테이너 부족까지 겹친 항만 적체", "2026-12-23", { source: "다" }), art("정부, 항만 적체 해소 대책 내놓는다", "2026-12-24", { source: "가" }),
+      ...words.slice(0, 4).map((w) => art(`${w} 마안`, "2026-12-25")),
+    ];
+    const b = computeBrief([...past, ...now], { now: NOW });
+    expect(b.issues.map((i) => i.label)).toEqual(["항만 적체"]);
+    expect(b.issues[0]).toMatchObject({ now: 4, avg: 0, outlets: 3 });
+    expect(b.issues[0].articles).toHaveLength(2);
+    expect(b.theme.key).toBe("issue");
+    expect(themeOfSubject(b.subject)).toBe("issue");
+    expect(b.picks[0].title).toContain("항만 적체");
+    expect(renderBriefHtml(b)).toContain("새로 떠오른 이슈");
+    // 한 매체의 연재, 비교할 과거가 없는 경우, 늘 나오던 화제는 이슈가 아님
+    expect(computeBrief([...past, ...now.map((a) => ({ ...a, source: "가" }))], { now: NOW }).issues).toEqual([]);
+    expect(computeBrief(now, { now: NOW }).issues).toEqual([]);
+    const usual = ["2026-12-02", "2026-12-09", "2026-12-16"].flatMap((d) => now.slice(0, 4).map((a) => ({ ...a, id: `${a.id}${d}`, publishedAt: `${d}T03:00:00Z` })));
+    expect(computeBrief([...usual, ...now], { now: NOW }).issues).toEqual([]);
+  });
+
+  it("이슈 이름: 조사는 떼고, 낱말의 일부는 떼지 않음", () => {
+    const v = new Set(["환율", "적체"]);
+    expect(["환율이", "적체로", "고속도로", "물류센터에서", "Amazon"].map((w) => stem(w, v))).toEqual(["환율", "적체", "고속도로", "물류센터", "Amazon"]);
   });
 
   it("동종사 소식이 많아도 초점이 다르면 2건까지만", () => {

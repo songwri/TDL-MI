@@ -10,6 +10,8 @@ export interface Story {
   /** 제목·요약에 추적 기술이 있음 */
   tech: boolean;
   rising: boolean;
+  /** 이번 주 가장 큰 새 이슈에 속함 */
+  issue?: boolean;
   angles: Priority["angles"];
 }
 
@@ -20,6 +22,7 @@ export const MATCH: Record<Exclude<ThemeKey, "general">, (s: Story) => boolean> 
   deal: (s) => s.angles.some((a) => a.key === "deal" || a.key === "cost"),
   rule: (s) => s.angles.some((a) => a.key === "rule"),
   tech: (s) => s.rising,
+  issue: (s) => !!s.issue,
 };
 
 export interface ThemePick {
@@ -40,8 +43,8 @@ export function pickTheme(week: Story[], prior: Story[], recent: (ThemeKey | und
     const hit = week.filter(MATCH[key]);
     if (hit.length < THEME_MIN) return [];
     const now = pct(week, MATCH[key]);
-    // '떠오른 기술' 은 이미 앞 4주와 비교한 값이라 비중을 다시 비교하지 않는다
-    const was = prior.length && key !== "tech" ? pct(prior, MATCH[key]) : null;
+    // '떠오른 기술'·'새 이슈' 는 이미 앞 4주와 비교한 값이라 비중을 다시 비교하지 않는다
+    const was = prior.length && key !== "tech" && key !== "issue" ? pct(prior, MATCH[key]) : null;
     const lift = was === null ? 1 : Math.min(1.4, Math.max(0.8, was === 0 ? 1.4 : now / was));
     const top = hit.map((s) => s.score).sort((a, b) => b - a).slice(0, 3);
     const rest = key === recent.at(-1) ? REPEAT_WEIGHT[0] : key === recent.at(-2) ? REPEAT_WEIGHT[1] : 1;

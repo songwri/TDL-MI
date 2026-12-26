@@ -13,6 +13,8 @@ export interface PriorityInput {
   rising: boolean;
   /** 같은 소식을 다룬 다른 매체 수 */
   outlets: number;
+  /** 새로 떠오른 이슈에 속함 */
+  issue?: boolean;
 }
 
 export interface Priority {
@@ -35,9 +37,9 @@ export function priority(i: PriorityInput): Priority {
   const angle = Math.min(WEIGHT.angleMax, hits.reduce((s, g) => s + g.p, 0));
   const tech = Math.max(0, ...i.techs.map((t) => (i.textTechs.includes(t) ? CL_RELEVANCE[t] ?? 1 : WEIGHT.bodyOnlyTech)));
   const score =
-    tech + WEIGHT.signal[i.signal] + (i.peers.length ? WEIGHT.peer + (ANGLES.find((g) => g.key === "deal")!.re.test(title) ? WEIGHT.peerDeal : 0) : 0) + angle + (field ? WEIGHT.field : 0) + (i.rising ? WEIGHT.rising : 0) +
+    tech + WEIGHT.signal[i.signal] + (i.peers.length ? WEIGHT.peer + (ANGLES.find((g) => g.key === "deal")!.re.test(title) ? WEIGHT.peerDeal : 0) : 0) + angle + (field ? WEIGHT.field : 0) + (i.rising ? WEIGHT.rising : 0) + (i.issue ? WEIGHT.issue : 0) +
     Math.min(WEIGHT.outletMax, i.outlets * WEIGHT.outlet) + (SOFT.test(title) ? WEIGHT.soft : 0);
-  return { score, noise, angles: hits.map(({ key, label }) => ({ key, label })), eligible: !noise && (i.textTechs.length > 0 || i.peers.length > 0 || (field && angle >= 2)) };
+  return { score, noise, angles: hits.map(({ key, label }) => ({ key, label })), eligible: !noise && (i.textTechs.length > 0 || i.peers.length > 0 || (field && (angle >= 2 || !!i.issue))) };
 }
 
 /** 이 기사에 맞는 "볼 점" 후보 (앞에서부터 아직 쓰지 않은 것을 고른다) */

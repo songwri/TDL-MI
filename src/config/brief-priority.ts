@@ -32,7 +32,7 @@ export const ANGLES: { key: AngleKey; label: string; title: number; re: RegExp }
 ];
 
 /** 물류 현장 이야기인지 */
-export const FIELD = /물류|창고|풀필먼트|택배|배송|터미널|상하차|출고|입고|피킹|화주|warehous|fulfil|distribution\s+cent|logistics|supply\s*chain|\b3pl\b/i;
+export const FIELD = /물류|창고|풀필먼트|택배|배송|화물|항만|해운|항공화물|컨테이너|터미널|상하차|출고|입고|피킹|화주|warehous|fulfil|distribution\s+cent|logistics|supply\s*chain|\b3pl\b|freight|shipping|\bports?\b/i;
 
 export const WEIGHT = {
   /** 동종사가 기사의 주인공 */
@@ -47,6 +47,8 @@ export const WEIGHT = {
   angleMax: 5,
   field: 1,
   rising: 0.5,
+  /** 새로 떠오른 이슈에 속한 기사 */
+  issue: 2,
   /** 다른 매체 1곳당, 최대 2점 */
   outlet: 1,
   outletMax: 2,
