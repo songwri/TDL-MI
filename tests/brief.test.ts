@@ -6,6 +6,7 @@ import { TRACKED_TECH } from "@/config/insights";
 import { CLOSERS, FUTURE_NOTES, OPENERS } from "@/config/jarvis";
 import { briefCharts, briefImages } from "@/lib/brief/charts";
 import { brief2, computeBrief } from "@/lib/brief/compute";
+import { pickTheme, themeOfSubject } from "@/lib/brief/theme";
 import { josa } from "@/lib/brief/josa";
 import { renderBriefHtml, renderBriefText } from "@/lib/brief/render";
 import { upsertBriefRow, __setClient, listBriefTopics } from "@/lib/store/sheets";
@@ -46,7 +47,6 @@ describe("월요일 자비스 브리핑", () => {
     expect(b.avgTotal).toBe(3);
     expect(b.shifts.find((s) => s.name === "휴머노이드")).toMatchObject({ now: 3, avg: 0, kind: "new" });
     expect(b.shifts.find((s) => s.name === "소터")).toMatchObject({ now: 0, avg: 2, kind: "down" });
-    expect(b.subject).toContain("휴머노이드");
     expect(b.changes.join()).toContain("**소터**는 주 평균 2건에서 0건");
   });
 
@@ -83,6 +83,37 @@ describe("월요일 자비스 브리핑", () => {
     const points = b.picks.map((p) => p.point).filter(Boolean);
     expect(new Set(points).size).toBe(points.length);
     expect(b.total).toBe(9); // 건수 집계는 그대로
+  });
+
+  it("이번 주 초점: 기사 내용에 따라 제목·첫 기사·섹션 순서가 바뀌고, 지난주와 비슷하면 다른 관점이 앞에 옴", () => {
+    const d = "2026-12-22";
+    const past = ["2026-12-02", "2026-12-09", "2026-12-16"].flatMap((x, i) => [art(`AMR 도입 사례 ${i}호 물류센터 구축`, x), art(`한진 허브 증설 투자 ${i}차`, x), art(`소터 출시 소식 ${i}번`, x)]);
+    const peerWeek = [...past, art("한진, 대전 허브 증설 계약 수주", d), art("CJ대한통운, 화주 물류센터 3곳 신규 가동", d), art("롯데글로벌로지스, 자동화 투자 확대로 비용 절감", d)];
+    const ruleWeek = [...past, art("택배 노조 파업 예고, 물류센터 운영 차질 우려", d), art("야간 노동 규제 법안 발의, 물류센터 인건비 부담", d), art("중대재해 규제 강화, 창고 안전보건 기준 개정안", d)];
+    const p = computeBrief(peerWeek, { now: NOW }), r = computeBrief(ruleWeek, { now: NOW });
+    expect(p.theme.key).toBe("peer");
+    expect(p.picks[0].peers.length).toBeGreaterThan(0);
+    expect(p.subject).toContain("· 동종사 동향: ");
+    expect(p.picks.map((x) => x.title).slice(0, 2).join()).toContain("한진, 대전 허브 증설 계약 수주"); // 동종사 수주가 앞에
+    expect(themeOfSubject(p.subject)).toBe("peer");
+    expect(r.theme.key).toBe("rule");
+    expect(p.theme).toMatchObject({ count: 3, pct: 100 });
+    const order = (s: string) => [...s.matchAll(/\[(무엇이 중요|무엇이 달라|미래물류|함께)/g)].map((m) => m[1]);
+    expect(order(renderBriefText(p))).not.toEqual(order(renderBriefText(r)));
+    // 지난주와 지지난주에 동종사를 다뤘다면 같은 기사라도 다른 관점
+    expect(computeBrief(peerWeek, { now: NOW, recentThemes: ["peer", "peer"] }).theme.key).not.toBe("peer");
+    // 다시 돌려도 결과가 같다
+    expect(computeBrief(peerWeek, { now: NOW }).subject).toBe(p.subject);
+  });
+
+  it("동종사 소식이 많아도 초점이 다르면 2건까지만", () => {
+    const s = (peer: boolean, score: number) => ({ score, peer, signal: "adopt" as const, tech: true, rising: false, angles: [] });
+    expect(pickTheme([s(true, 9), s(false, 5)], []).key).toBe("adopt"); // 동종사 1건으로는 초점이 되지 않음
+    const b = computeBrief([..."가나다라마".split("").map((c, i) => art(`${["한진", "CJ대한통운", "쿠팡", "컬리", "현대글로비스"][i]}, ${["대전 허브 증설", "신규 화주 확보", "새벽배송 확대", "냉장센터 가동", "해외 거점 구축"][i]} ${c}`, "2026-12-22")), ...["AMR 도입한 식품 창고 인건비 절감", "소터 교체로 처리량 확대, 신규 계약", "AS/RS 구축 입찰에 화주 관심", "팔레타이징 로봇 가동, 생산성 개선"].map((x) => art(x, "2026-12-23"))], { now: NOW, recentThemes: ["peer"] });
+    expect(b.theme.key).not.toBe("peer");
+    const peers = b.picks.filter((p) => p.peers.length).length;
+    expect(peers).toBeGreaterThanOrEqual(1);
+    expect(peers).toBeLessThanOrEqual(2);
   });
 
   it("비슷한 글자에 속지 않음: 화주가·수상운송·계약 수주", () => {
@@ -195,7 +226,7 @@ describe("자비스 발송 스크립트 (apps-script/Jarvis.gs)", () => {
     const row = { key: b.key, subject: b.subject, topic: b.future!.name, createdAt: "t", text: renderBriefText(b), html: renderBriefHtml(b).padEnd(60_000, " "), images: { mix: "QUJD".repeat(20_000), shift: "QQ==" } };
     await upsertBriefRow(row);
     await upsertBriefRow(row); // 다시 만들어도 한 줄
-    expect(await listBriefTopics()).toEqual([{ key: "2026-12-28", topic: "휴머노이드" }]);
+    expect(await listBriefTopics()).toEqual([{ key: "2026-12-28", subject: b.subject, topic: "휴머노이드" }]);
     __setClient(null);
     return fake.tabs.get("Weekly_Briefs")!.map((r) => r.map(String));
   };

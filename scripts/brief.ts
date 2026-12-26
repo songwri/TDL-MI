@@ -8,6 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { computeBrief, brief2 } from "@/lib/brief/compute";
 import { renderBriefHtml, renderBriefText } from "@/lib/brief/render";
+import { themeOfSubject } from "@/lib/brief/theme";
 import { briefImages } from "@/lib/brief/charts";
 import { svgToPng } from "@/lib/charts/png";
 import { config, sheetsEnabled, storeMode } from "@/lib/config";
@@ -21,8 +22,10 @@ async function main() {
   if (storeMode() === "sheets" && !online) throw new Error("시트 연결 설정(SHEETS_WEBAPP_URL, SHEETS_WEBAPP_TOKEN)이 없습니다.");
   const thisKey = weekStart(new Date().toISOString());
   // 최근 5주에 해설한 주제는 건너뛴다. 같은 주를 다시 만들 때는 그 주의 주제를 빼고 본다 (다시 돌려도 결과가 같게)
-  const recentTopics = online ? (await sheets.listBriefTopics()).filter((t) => t.key < thisKey).slice(-5).map((t) => t.topic) : [];
-  const b = computeBrief(await getAllArticles(), { recentTopics });
+  const past = online ? (await sheets.listBriefTopics()).filter((t) => t.key < thisKey).sort((x, y) => x.key.localeCompare(y.key)) : [];
+  const recentTopics = past.slice(-5).map((t) => t.topic);
+  const recentThemes = past.slice(-2).map((t) => themeOfSubject(t.subject));
+  const b = computeBrief(await getAllArticles(), { recentTopics, recentThemes });
 
   // 해외 기사 요약은 시트 스크립트의 구글 번역으로 옮긴다. 실패하면 원문 그대로
   const en = b.picks.filter((p) => p.summary && !/[가-힣]/.test(p.summary));
@@ -43,7 +46,7 @@ async function main() {
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, `${b.key}.html`), html, "utf8");
   }
-  console.log(`브리핑 저장: ${b.key} · 지난주 기사 ${b.total}건 · 주요 기사 ${b.picks.length}건 · 다이어그램 ${Object.keys(images).length}개 · 동종사 ${b.picks.filter((p) => p.peers.length).length}건 · 주요 기사에서 뺀 기사 ${JSON.stringify(b.skipped)}`);
+  console.log(`브리핑 저장: ${b.key} · 초점 ${b.theme.key} · 지난주 기사 ${b.total}건 · 주요 기사 ${b.picks.length}건 · 다이어그램 ${Object.keys(images).length}개 · 동종사 ${b.picks.filter((p) => p.peers.length).length}건 · 주요 기사에서 뺀 기사 ${JSON.stringify(b.skipped)}`);
 }
 
 main().catch((e) => {

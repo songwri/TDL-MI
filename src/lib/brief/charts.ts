@@ -4,6 +4,7 @@
  * 브랜드 레드는 그림마다 한 가지 의미에만 쓴다(늘어난 기술 / 이번 주 해설 기술).
  */
 import { COLORS as C, NEUTRALS, SIGNAL_COLORS } from "@/config/brand";
+import { THEMES } from "@/config/brief-themes";
 import { CURVE_STAGES, STAGE_SIGNALS } from "@/config/insights";
 import { CHART_W, T, textWidth, wrap } from "@/lib/charts/svg";
 import { curveY } from "@/lib/insights/compute";
@@ -11,7 +12,7 @@ import { stackLabels } from "@/lib/insights/labels";
 import type { WeeklyBrief } from "./compute";
 import { titleImage } from "./title";
 
-export type BriefChartId = "title" | "mix" | "shift" | "curve";
+export type BriefChartId = "title" | "peer" | "mix" | "shift" | "curve";
 export interface BriefChart {
   id: BriefChartId;
   svg: string;
@@ -53,18 +54,19 @@ function mixChart(b: WeeklyBrief): BriefChart | null {
   return make("mix", H, arcs.join("") + center + head + rows.join(""), `지난주 기사 성격: ${shown.map((m) => `${mixLabel(m.key)} ${m.count}건(${m.pct}%${cmp ? `, 앞 ${b.priorWeeks}주 ${m.prior}%` : ""})`).join(", ")}`);
 }
 
-/** 기술별 변화: 앞 4주 평균(회색 점) → 지난주(색 점). 원점은 0, 한 축 */
-function shiftChart(b: WeeklyBrief): BriefChart | null {
-  if (!b.priorWeeks || !b.shifts.length) return null;
-  const L = 118, R = 104, top = 40, rowH = 32, H = top + b.shifts.length * rowH + 26;
-  const max = Math.max(...b.shifts.flatMap((s) => [s.now, s.avg]), 1);
+/** 기술별·동종사별 변화: 앞 4주 평균(회색 점) → 지난주(색 점). 원점은 0, 한 축 */
+function shiftChart(b: WeeklyBrief, id: "shift" | "peer"): BriefChart | null {
+  const list = id === "peer" ? b.peerShifts : b.shifts;
+  if (!b.priorWeeks || list.length < (id === "peer" ? 2 : 1)) return null;
+  const L = 118, R = 104, top = 40, rowH = 32, H = top + list.length * rowH + 26;
+  const max = Math.max(...list.flatMap((s) => [s.now, s.avg]), 1);
   const step = [1, 2, 5, 10, 20, 50, 100].find((s) => max / s <= 6) ?? Math.ceil(max / 6);
   const end = Math.max(step, Math.ceil(max / step) * step);
   const px = (v: number) => L + (v / end) * (CHART_W - L - R);
   const ticks = Array.from({ length: Math.round(end / step) + 1 }, (_, i) => i * step);
   const grid = ticks.map((v) => `<line x1="${px(v)}" x2="${px(v)}" y1="${top - 10}" y2="${H - 24}" stroke="${GRID}"/>` + T(px(v), H - 8, String(v), { size: 11, fill: C.mute, anchor: "middle" })).join("");
   const up = (s: WeeklyBrief["shifts"][number]) => s.kind === "up" || s.kind === "new";
-  const rows = b.shifts.map((s, i) => {
+  const rows = list.map((s, i) => {
     const y = top + i * rowH + 8, col = up(s) ? C.brand : NEUTRALS.strong;
     const line = s.now !== s.avg ? `<line x1="${px(s.avg)}" x2="${px(s.now)}" y1="${y}" y2="${y}" stroke="${up(s) ? C.brand : NEUTRALS.mid}" stroke-width="2"/>` : "";
     return T(L - 16, y + 4, s.name, { size: 13, weight: up(s) ? 700 : 400, anchor: "end" }) + line + dot(px(s.avg), y, 5, NEUTRALS.mid) + dot(px(s.now), y, 7, col) + T(CHART_W, y + 4, `${s.avg} → ${s.now}건`, { size: 13, weight: up(s) ? 700 : 400, anchor: "end" });
@@ -73,7 +75,7 @@ function shiftChart(b: WeeklyBrief): BriefChart | null {
   const legend = [{ c: NEUTRALS.mid, t: `앞 ${b.priorWeeks}주 평균` }, { c: C.brand, t: "지난주 (늘었거나 새로 등장)" }, { c: NEUTRALS.strong, t: "지난주 (그 외)" }]
     .map((l) => { const s = dot(lx + 6, 11, 6, l.c) + T(lx + 18, 15, l.t, { size: 12, fill: C.sub }); lx += 18 + textWidth(l.t, 12) + 20; return s; })
     .join("");
-  return make("shift", H, legend + grid + rows.join(""), `기술별 기사 수, 앞 ${b.priorWeeks}주 평균 → 지난주: ${b.shifts.map((s) => `${s.name} ${s.avg}건 → ${s.now}건`).join(", ")}`);
+  return make(id, H, legend + grid + rows.join(""), `${id === "peer" ? "동종사별" : "기술별"} 기사 수, 앞 ${b.priorWeeks}주 평균 → 지난주: ${list.map((s) => `${s.name} ${s.avg}건 → ${s.now}건`).join(", ")}`);
 }
 
 /** 기술 성숙도 곡선: 대시보드와 같은 위치. 이름은 지난주 기사에 나온 기술만 붙인다 */
@@ -105,6 +107,6 @@ function curveChart(b: WeeklyBrief): BriefChart | null {
   return make("curve", H, bands + `<line x1="${L}" x2="${L + PW}" y1="${top + PH}" y2="${top + PH}" stroke="#C9C7C0"/>` + `<path d="${path}" fill="none" stroke="${C.ink}" stroke-width="2" stroke-linejoin="round"/>` + leads + texts + dots + legend + T(L + PW, H - 4, "성숙도 →", { size: 11, fill: C.mute, anchor: "end" }), `기술 성숙도 곡선: ${named.map((d) => `${d.p.name} ${stage(d.p.x)}`).join(", ")}`);
 }
 
-export const briefCharts = (b: WeeklyBrief): BriefChart[] => [mixChart(b), shiftChart(b), curveChart(b)].filter((c): c is BriefChart => c !== null);
+export const briefCharts = (b: WeeklyBrief): BriefChart[] => [...THEMES[b.theme.key].charts.map((id) => (id === "mix" ? mixChart(b) : shiftChart(b, id))), curveChart(b)].filter((c): c is BriefChart => c !== null);
 /** 메일에 첨부하는 이미지 전부 (타이틀 + 다이어그램) */
 export const briefImages = (b: WeeklyBrief): BriefChart[] => [titleImage(b), ...briefCharts(b)];

@@ -298,11 +298,11 @@ async function ensureBriefSheet() {
   await api.spreadsheets.values.update({ spreadsheetId: sid(), range: `${BRIEF_SHEET}!A1`, valueInputOption: "RAW", requestBody: { values: [[...BRIEF_HEADERS]] } });
 }
 
-export async function listBriefTopics(): Promise<{ key: string; topic: string }[]> {
+export async function listBriefTopics(): Promise<{ key: string; subject: string; topic: string }[]> {
   await ensureBriefSheet();
   // 이미지 칸까지 읽으면 무거우므로 앞 3칸만
   const res = await getClient().spreadsheets.values.get({ spreadsheetId: sid(), range: `${BRIEF_SHEET}!A2:C` });
-  return (res.data.values ?? []).filter((r) => r[0]).map((r) => ({ key: String(r[0]), topic: String(r[2] ?? "") }));
+  return (res.data.values ?? []).filter((r) => r[0]).map((r) => ({ key: String(r[0]), subject: String(r[1] ?? ""), topic: String(r[2] ?? "") }));
 }
 
 export async function upsertBriefRow(b: BriefRow) {

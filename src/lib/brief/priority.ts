@@ -35,7 +35,7 @@ export function priority(i: PriorityInput): Priority {
   const angle = Math.min(WEIGHT.angleMax, hits.reduce((s, g) => s + g.p, 0));
   const tech = Math.max(0, ...i.techs.map((t) => (i.textTechs.includes(t) ? CL_RELEVANCE[t] ?? 1 : WEIGHT.bodyOnlyTech)));
   const score =
-    tech + WEIGHT.signal[i.signal] + (i.peers.length ? WEIGHT.peer : 0) + angle + (field ? WEIGHT.field : 0) + (i.rising ? WEIGHT.rising : 0) +
+    tech + WEIGHT.signal[i.signal] + (i.peers.length ? WEIGHT.peer + (ANGLES.find((g) => g.key === "deal")!.re.test(title) ? WEIGHT.peerDeal : 0) : 0) + angle + (field ? WEIGHT.field : 0) + (i.rising ? WEIGHT.rising : 0) +
     Math.min(WEIGHT.outletMax, i.outlets * WEIGHT.outlet) + (SOFT.test(title) ? WEIGHT.soft : 0);
   return { score, noise, angles: hits.map(({ key, label }) => ({ key, label })), eligible: !noise && (i.textTechs.length > 0 || i.peers.length > 0 || (field && angle >= 2)) };
 }
@@ -48,7 +48,8 @@ export function pointsFor(peers: string[], techs: string[], signal: StageKey | "
   if (signal === "doubt") out.push("risk");
   const head = out.length;
   if (signal === "adopt" || signal === "pilot") out.push(signal);
-  out.push(...angles.map((g) => g.key));
+  // 규제 기사는 비용 이야기가 섞여도 규제 관점으로 본다
+  out.push(...[...angles].sort((x, y) => Number(y.key === "rule") - Number(x.key === "rule")).map((g) => g.key));
   if (signal === "launch") out.push("launch");
   const text = out.map((k) => POINTS[k]);
   return [...text.slice(0, head), ...techs.map((t) => FUTURE_NOTES[t]?.ask).filter(Boolean), ...text.slice(head)];

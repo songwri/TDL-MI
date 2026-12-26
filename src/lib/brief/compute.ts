@@ -1,4 +1,5 @@
 import { CL_RELEVANCE, PEERS, TRACKED_TECH, type StageKey } from "@/config/insights";
+import { PEER_CAP, THEMES, THEME_BOOST } from "@/config/brief-themes";
 import { MIN_SCORE } from "@/config/brief-priority";
 import { CLOSERS, FUTURE_NOTES, OPENERS, type FutureNote } from "@/config/jarvis";
 import { computeInsights, detectSignals, primarySignal, weekStart } from "@/lib/insights/compute";
@@ -7,7 +8,8 @@ import { extractKeywords, isPersonalNews } from "@/lib/mi/matcher";
 import { subjectScore } from "@/lib/mi/subject";
 import type { Article } from "@/lib/types";
 import { josa } from "./josa";
-import { pointsFor, priority } from "./priority";
+import { pointsFor, priority, type Priority } from "./priority";
+import { MATCH, pickTheme, type Story, type ThemePick } from "./theme";
 
 /**
  * 월요일 아침 자비스 브리핑 계산. 수집 기사(제목·요약)만으로 코드가 계산하고 문장을 고른다 (AI 호출 없음).
@@ -64,6 +66,12 @@ export interface WeeklyBrief {
   /** 주요 기사에서 뺀 이유별 건수 (실행 기록 확인용) */
   skipped: Record<string, number>;
   shifts: TechShift[];
+  /** 동종사별 지난주 건수 vs 앞 4주 평균 */
+  peerShifts: TechShift[];
+  /** 이번 주 초점 (src/config/brief-themes.ts) */
+  theme: ThemePick;
+  /** 초점 설명 한 줄. 초점이 없는 주는 빈 문자열 */
+  focus: string;
   /** 요일별 기사 수 (월 → 일, 한국 시간) */
   daily: number[];
   /** 지난주 기사 성격 (원그래프). prior 는 앞 4주 비중(%), 비교할 과거가 없으면 null */
@@ -76,6 +84,8 @@ export interface WeeklyBrief {
   questions: string[];
 }
 
+/** 메일 제목용으로 낱말 단위로 줄인다 */
+const short = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, "").replace(/[,.…·]+$/, "")}…`);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -127,6 +137,8 @@ export interface BriefOptions {
   now?: Date;
   /** 최근 브리핑에서 이미 해설한 기술 (같은 주제가 매주 반복되지 않게) */
   recentTopics?: string[];
+  /** 최근 브리핑의 초점 (마지막이 지난주) */
+  recentThemes?: (ThemePick["key"] | undefined)[];
 }
 
 export function computeBrief(articles: Article[], opts: BriefOptions = {}): WeeklyBrief {
@@ -182,22 +194,34 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
     const rated = g.map((i) => ({ lead: i, others: outlets, ...priority({ ...i, rising: i.textTechs.some((t) => risingNames.has(t)), outlets }) }));
     return rated.sort((x, y) => Number(y.eligible) - Number(x.eligible) || y.score - x.score || y.lead.a.summary.length - x.lead.a.summary.length)[0];
   });
-  const scored = all.filter((g) => g.eligible && g.score >= MIN_SCORE).sort((x, y) => y.score - x.score || y.lead.a.publishedAt.localeCompare(x.lead.a.publishedAt));
-  const isPeer = (g: (typeof scored)[number]) => g.lead.peers.some((n) => !PEERS.find((p) => p.name === n)?.self);
+  const isPeer = (i: Item) => i.peers.some((n) => !PEERS.find((p) => p.name === n)?.self);
+  const story = (g: { lead: Item; score: number; angles: Priority["angles"] }): Story => ({
+    score: g.score, peer: isPeer(g.lead), signal: g.lead.signal, tech: g.lead.textTechs.length > 0, rising: g.lead.textTechs.some((t) => risingNames.has(t)), angles: g.angles,
+  });
+  const good = all.filter((g) => g.eligible && g.score >= MIN_SCORE);
+  // 앞 4주도 같은 원칙으로 거른 기사끼리 비중을 비교한다
+  const priorStories = prior.map((i) => ({ lead: i, ...priority({ ...i, rising: false, outlets: 0 }) })).filter((g) => g.eligible && g.score >= MIN_SCORE).map(story);
+  const theme = pickTheme(good.map(story), priorStories, opts.recentThemes);
+  const onTheme = (g: (typeof good)[number]) => theme.key !== "general" && MATCH[theme.key](story(g));
+  const rank = (g: (typeof good)[number]) => g.score + (onTheme(g) ? THEME_BOOST : 0);
+  const scored = [...good].sort((x, y) => rank(y) - rank(x) || y.lead.a.publishedAt.localeCompare(x.lead.a.publishedAt));
   const chosen: typeof scored = [];
   const used = new Map<string, number>();
-  for (const pass of [2, Infinity]) {
-    for (const g of scored) {
-      if (chosen.length >= MAX_PICKS) break;
-      const topic = g.lead.peers[0] ?? g.lead.textTechs[0] ?? g.angles[0]?.key ?? "";
-      if (chosen.includes(g) || (used.get(topic) ?? 0) >= pass) continue; // 한 주제가 목록을 독차지하지 않게 먼저 2건까지만
-      chosen.push(g);
-      used.set(topic, (used.get(topic) ?? 0) + 1);
-    }
-  }
+  const peerCap = theme.key === "peer" ? PEER_CAP.focus : PEER_CAP.normal;
+  const add = (g: (typeof scored)[number], cap: number) => {
+    const topic = g.lead.peers[0] ?? g.lead.textTechs[0] ?? g.angles[0]?.key ?? "";
+    if (chosen.length >= MAX_PICKS || chosen.includes(g) || (used.get(topic) ?? 0) >= cap) return;
+    if (isPeer(g.lead) && chosen.filter((c) => isPeer(c.lead)).length >= peerCap) return;
+    chosen.push(g);
+    used.set(topic, (used.get(topic) ?? 0) + 1);
+  };
+  // 첫 기사는 초점에 맞는 기사. 한 주제·한 회사는 먼저 2건까지만
+  const first = scored.find(onTheme);
+  if (first) add(first, 2);
+  for (const cap of [2, Infinity]) for (const g of scored) add(g, cap);
   // 동종사 소식이 기준을 넘었는데 한 건도 못 들었으면 마지막 자리를 내준다
-  const peerBest = scored.find(isPeer);
-  if (peerBest && !chosen.some(isPeer)) chosen[chosen.length - 1] = peerBest;
+  const peerBest = scored.find((g) => isPeer(g.lead));
+  if (peerBest && !chosen.some((g) => isPeer(g.lead))) chosen[chosen.length - 1] = peerBest;
   const usedPoints = new Set<string>(future ? [future.note.ask] : []); // 해설 주제의 질문은 맨 아래 질문란에 나온다
   const picks: BriefPick[] = chosen.map(({ lead: { a, textTechs, techs, peers, signal }, others, angles }) => {
     const why = [
@@ -243,6 +267,11 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
     if (!changes.length) changes.push("기술별 기사 수와 기사 성격 모두 앞 4주와 큰 차이가 없습니다. 흐름이 이어진 한 주입니다.");
   }
 
+  const T = THEMES[theme.key];
+  const focus = theme.key === "general" ? "" : theme.key === "tech"
+    ? `지난주에는 ${rising.slice(0, 3).map((r) => `**${r.name}**`).join(", ")} 기사가 평소보다 늘었습니다. ${T.lens}`
+    : `비즈니스 소식 ${good.length}건 가운데 ${theme.count}건(${theme.pct}%)이 이 주제였습니다${theme.prior === null ? "" : `(앞 ${priorWeeks}주 ${theme.prior}%)`}. ${T.lens}`;
+
   /* 1분 보고 */
   const headlines: string[] = [];
   if (week.length) {
@@ -262,25 +291,30 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
 
   /* 이번 주에 던져 볼 질문 */
   const questions: string[] = [];
+  if (T.question) questions.push(T.question);
   if (future) questions.push(future.note.ask);
   const riskPick = picks.find((p) => p.signal === "doubt");
   if (riskPick) questions.push(`"${riskPick.title}" 소식과 비슷한 상황이 우리 센터나 고객사에서 생긴다면 어떤 준비가 필요할까요?`);
   const peerPick = picks.find((p) => p !== riskPick && p.peers.some((n) => !PEERS.find((x) => x.name === n)?.self));
   if (peerPick) {
     const n = peerPick.peers.find((x) => !PEERS.find((p) => p.name === x)?.self)!;
-    questions.push(`${n}의 이번 소식을 고객사가 문의한다면 우리는 어떤 답을 드릴 수 있을까요?`);
+    if (theme.key !== "peer") questions.push(`${n}의 이번 소식을 고객사가 문의한다면 우리는 어떤 답을 드릴 수 있을까요?`);
   }
 
   const mood = !week.length ? "quiet" : risk.base >= 5 && risk.pct >= 30 ? "risk" : avgTotal && week.length >= avgTotal * 1.3 ? "busy" : avgTotal && week.length <= avgTotal * 0.7 ? "quiet" : "normal";
   return {
     key, from, to,
-    subject: `[자비스] 월요일 물류 브리핑 · ${week.length && star ? `지난주 가장 주목받은 기술은 ${star.name}` : "지난주 정리"}`,
+    subject: `[자비스] 월요일 물류 브리핑 · ${T.label}${picks[0] ? `: ${short(picks[0].title, 34)}` : ""}`,
     opener: `안녕하세요. ${OPENERS[mood][seed % OPENERS[mood].length]}`,
     closer: CLOSERS[seed % CLOSERS.length],
-    headlines, total: week.length, avgTotal, priorWeeks, picks, skipped,
+    headlines, total: week.length, avgTotal, priorWeeks, picks, skipped, theme, focus,
+    peerShifts: PEERS.filter((p) => !p.self).map((p) => {
+      const now = week.filter((i) => i.peers.includes(p.name)).length, avg = priorWeeks ? round1(prior.filter((i) => i.peers.includes(p.name)).length / priorWeeks) : 0;
+      return { name: p.name, now, avg, kind: now > avg ? "up" as const : now < avg ? "down" as const : "flat" as const };
+    }).filter((p) => p.now > 0 || p.avg > 0).sort((a, b) => b.now - a.now || b.avg - a.avg),
     mix, curve,
     daily: Array.from({ length: 7 }, (_, d) => week.filter((i) => (new Date(Date.parse(i.a.publishedAt) + 9 * 3600_000).getUTCDay() + 6) % 7 === d).length),
     shifts: [...new Set([...rising, ...fresh, ...falling, ...byNow])].slice(0, 7).sort((a, b) => b.now - a.now || b.avg - a.avg),
-    changes, future, questions,
+    changes, future, questions: questions.slice(0, 3),
   };
 }

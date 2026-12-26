@@ -27,7 +27,7 @@ export type AngleKey = "deal" | "cost" | "rule" | "invest";
 export const ANGLES: { key: AngleKey; label: string; title: number; re: RegExp }[] = [
   { key: "deal", label: "수주·고객", title: 2, re: /수주|계약|입찰|화주|고객사|위탁|\b3pl\b|contract|tender|customer/i },
   { key: "cost", label: "비용·생산성", title: 2, re: /비용|절감|인건비|생산성|처리량|효율|운임|수익성|영업이익|원가|\bcosts?\b|savings|productivity|throughput|freight\s+rate/i },
-  { key: "rule", label: "규제·노무", title: 1.5, re: /규제|법안|개정안|시행령|안전보건|중대재해|관세|최저임금|노조|노동자|파업|regulat|tariff|\bunion\b|\bstrike\b/i },
+  { key: "rule", label: "규제·노무", title: 2, re: /규제|법안|개정안|시행령|안전보건|중대재해|관세|최저임금|노조|노동자|파업|regulat|tariff|\bunion\b|\bstrike\b/i },
   { key: "invest", label: "투자·시장", title: 1, re: /투자|(?<![가-힣])인수|합병|매각|증설|시장\s*(?:규모|전망|성장)|성장률|성장\s*기회|acqui|invest|raises|funding|market\s+(?:size|growth)/i },
 ];
 
@@ -37,6 +37,8 @@ export const FIELD = /물류|창고|풀필먼트|택배|배송|터미널|상하�
 export const WEIGHT = {
   /** 동종사가 기사의 주인공 */
   peer: 4,
+  /** 동종사의 수주·고객 소식(제목 기준): 우리 고객과 바로 겹칠 수 있어 가장 앞에 둔다 */
+  peerDeal: 3,
   /** 단계: 실제 돈과 현장이 움직인 소식일수록 높다 */
   signal: { adopt: 3, doubt: 2.5, pilot: 2, invest: 2, launch: 0.5, none: 0 },
   /** 본문에만 스친 기술 (제목·요약에 있으면 CL_RELEVANCE 1~3점) */

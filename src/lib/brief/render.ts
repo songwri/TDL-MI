@@ -1,4 +1,5 @@
 import { COLORS as C } from "@/config/brand";
+import { THEMES, type BodyChart, type SectionKey } from "@/config/brief-themes";
 import { OWNER } from "@/config/jarvis";
 import { CHART_W } from "@/lib/charts/svg";
 import { FONT, css, link, row, t, table, td, tr } from "@/lib/email/inline";
@@ -57,17 +58,17 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
     )
     .join("");
   const f = b.future;
-  const inner =
-    // 이미지가 막혀도 붉은 바탕에 흰 제목이 글자로 보인다 (alt)
-    row(`<img src="${t(src("title"))}" width="${TITLE_W}" height="${TITLE_H}" alt="${t(titleImage(b).alt)}" style="${css({ display: "block", width: "100%", maxWidth: TITLE_W, height: "auto", border: 0, fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">`, { bgcolor: C.brand }) +
-    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 자비스</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
-    row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } }) +
-    section("1분 보고", lines(b.headlines, () => "·")) +
-    (b.picks.length ? section("무엇이 중요했나", table(picks)) : "") +
-    section("무엇이 달라지고 있나", lines(b.changes, () => "·") +
-        figure("shift", "기술별 기사 수 변화", `앞 ${b.priorWeeks}주의 주 평균과 지난주를 비교했습니다. 회색 점에서 멀수록 변화가 큽니다.`) +
-        figure("mix", "지난주 기사의 성격", "기사마다 대표 성격 하나로 나눴습니다. 파란색이 진할수록 실제 도입에 가까운 소식입니다.")) +
-    (f
+  const theme = THEMES[b.theme.key];
+  const FIG: Record<BodyChart, () => string> = {
+    shift: () => figure("shift", "기술별 기사 수 변화", `앞 ${b.priorWeeks}주의 주 평균과 지난주를 비교했습니다. 회색 점에서 멀수록 변화가 큽니다.`),
+    peer: () => figure("peer", "동종사별 기사 수 변화", `앞 ${b.priorWeeks}주의 주 평균과 지난주를 비교했습니다. 기사 수는 보도량이며 사업 실적이 아닙니다.`),
+    mix: () => figure("mix", "지난주 기사의 성격", "기사마다 대표 성격 하나로 나눴습니다. 파란색이 진할수록 실제 도입에 가까운 소식입니다."),
+  };
+  // 초점에 따라 섹션 순서와 그림이 달라진다 (src/config/brief-themes.ts)
+  const parts: Record<SectionKey, string> = {
+    picks: b.picks.length ? section(theme.picksTitle, table(picks)) : "",
+    changes: section("무엇이 달라지고 있나", lines(b.changes, () => "·") + theme.charts.map((c) => FIG[c]()).join("")),
+    future: (f
       ? section(
           `미래물류 한 토막: ${f.name}`,
           table(
@@ -76,8 +77,22 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
               row(t(`${f.reason}${f.stage ? ` · 최근 6개월 수집 기사 기준 위치는 '${f.stage}'` : ""}`), { style: { ...txt(12, C.sub), paddingTop: 6 } }),
           ) + figure("curve", "기술 성숙도 곡선에서 본 위치", "최근 6개월 수집 기사의 표현(공개·투자·실증·도입 등)으로 자체 판정한 위치이며, 외부 기관의 평가가 아닙니다."),
         )
+      : ""),
+    questions: b.questions.length ? section("함께 생각해 볼 질문", lines(b.questions, (i) => `${i + 1}.`)) : "",
+  };
+  const inner =
+    // 이미지가 막혀도 붉은 바탕에 흰 제목이 글자로 보인다 (alt)
+    row(`<img src="${t(src("title"))}" width="${TITLE_W}" height="${TITLE_H}" alt="${t(titleImage(b).alt)}" style="${css({ display: "block", width: "100%", maxWidth: TITLE_W, height: "auto", border: 0, fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">`, { bgcolor: C.brand }) +
+    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 자비스</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
+    row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } }) +
+    (b.focus
+      ? row(
+          table(row(`<span style="${css({ ...txt(12, C.brand), fontWeight: "bold" })}">이번 주 초점</span><br><span style="${css({ fontSize: 19, lineHeight: "30px", fontWeight: "bold", color: C.ink })}">${t(theme.label)}</span><br><span style="${css(txt(14))}">${rich(b.focus)}</span>`, { bgcolor: C.brandTint, style: { padding: "16px 20px" } })),
+          { style: { padding: `18px ${PAD}px 0` } },
+        )
       : "") +
-    (b.questions.length ? section("함께 생각해 볼 질문", lines(b.questions, (i) => `${i + 1}.`)) : "") +
+    section("1분 보고", lines(b.headlines, () => "·")) +
+    theme.order.map((k) => parts[k]).join("") +
     row(t(b.closer), { style: { ...txt(14), padding: `28px ${PAD}px 0` } }) +
     row("— 자비스 드림", { style: { ...txt(14, C.sub), padding: `2px ${PAD}px 0` } }) +
     row(t("수집 기사의 제목과 요약을 프로그램이 집계해 자동으로 작성했습니다. 기사 수는 수집한 매체 안에서 센 것이며 시장 전체를 뜻하지 않습니다. 주요 기사는 동종사, 도입 단계, 수주·비용·규제·투자 내용을 기준으로 고르며 학회·수상·홍보성 기사는 뺍니다. '볼 점'과 '미래물류 한 토막'은 미리 써 둔 일반 안내로 특정 기사의 내용이 아닙니다."), {
@@ -90,10 +105,17 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
 
 /** HTML 을 못 보는 메일 앱용 글자 버전 */
 export function renderBriefText(b: WeeklyBrief): string {
-  const out = [`월요일 물류 브리핑 (${md(b.from)} ~ ${md(b.to)}, 기사 ${b.total}건)`, "", b.opener, "", "[1분 보고]", ...b.headlines.map((s) => `· ${stripRich(s)}`)];
-  if (b.picks.length) out.push("", "[무엇이 중요했나]", ...b.picks.flatMap((p, i) => [`${i + 1}. ${p.title} (${p.source}, ${kst(p.publishedAt)})`, ...(p.summary ? [`   ${p.summary}`] : []), ...(p.point ? [`   볼 점: ${p.point}`] : []), `   ${p.link}`]));
-  out.push("", "[무엇이 달라지고 있나]", ...b.changes.map((s) => `· ${stripRich(s)}`));
-  if (b.future) out.push("", `[미래물류 한 토막: ${b.future.name}]`, b.future.note.what, b.future.note.next);
-  if (b.questions.length) out.push("", "[함께 생각해 볼 질문]", ...b.questions.map((s, i) => `${i + 1}. ${s}`));
+  const theme = THEMES[b.theme.key];
+  const parts: Record<SectionKey, string[]> = {
+    picks: b.picks.length ? ["", `[${theme.picksTitle}]`, ...b.picks.flatMap((p, i) => [`${i + 1}. ${p.title} (${p.source}, ${kst(p.publishedAt)})`, ...(p.summary ? [`   ${p.summary}`] : []), ...(p.point ? [`   볼 점: ${p.point}`] : []), `   ${p.link}`])] : [],
+    changes: ["", "[무엇이 달라지고 있나]", ...b.changes.map((s) => `· ${stripRich(s)}`)],
+    future: b.future ? ["", `[미래물류 한 토막: ${b.future.name}]`, b.future.note.what, b.future.note.next] : [],
+    questions: b.questions.length ? ["", "[함께 생각해 볼 질문]", ...b.questions.map((s, i) => `${i + 1}. ${s}`)] : [],
+  };
+  const out = [
+    `월요일 물류 브리핑 (${md(b.from)} ~ ${md(b.to)}, 기사 ${b.total}건)`, "", b.opener,
+    ...(b.focus ? ["", `[이번 주 초점: ${theme.label}]`, stripRich(b.focus)] : []),
+    "", "[1분 보고]", ...b.headlines.map((s) => `· ${stripRich(s)}`), ...theme.order.flatMap((k) => parts[k]),
+  ];
   return [...out, "", b.closer, "— 자비스 드림"].join("\n");
 }
