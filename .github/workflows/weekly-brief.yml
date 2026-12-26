@@ -8,6 +8,11 @@ on:
     - cron: "37 18 * * 0" # 한국시간 월요일 03:37 (새벽 수집 뒤)
     - cron: "13 21 * * 0" # 한국시간 월요일 06:13 (예비 수집 뒤)
   workflow_dispatch:
+    inputs:
+      next:
+        description: 다음 월요일 메일을 미리 만들기 (시험용)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,4 +40,5 @@ jobs:
           SHEETS_WEBAPP_TOKEN: ${{ secrets.SHEETS_WEBAPP_TOKEN }}
           GOOGLE_SHEETS_SPREADSHEET_ID: ${{ secrets.GOOGLE_SHEETS_SPREADSHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_KEY_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY_JSON }}
+          BRIEF_NEXT: ${{ inputs.next && '1' || '' }}
         run: npm run brief

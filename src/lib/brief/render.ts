@@ -1,6 +1,6 @@
 import { COLORS as C } from "@/config/brand";
 import { THEMES, type BodyChart, type SectionKey } from "@/config/brief-themes";
-import { ASSISTANT, OWNER } from "@/config/jarvis";
+import { ASSISTANT, INTRO, OWNER } from "@/config/jarvis";
 import { CHART_W } from "@/lib/charts/svg";
 import { FONT, css, link, row, t, table, td, tr } from "@/lib/email/inline";
 import { parseRich, stripRich } from "@/lib/report/rich";
@@ -95,11 +95,25 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
       : ""),
     questions: b.questions.length ? section("함께 생각해 볼 질문", lines(b.questions, (i) => `${i + 1}.`)) : "",
   };
+  // 첫 호에만 들어가는 소개. 평소 첫인사 자리를 대신한다
+  const intro = () =>
+    row(`<span style="${css({ fontSize: 21, lineHeight: "32px", fontWeight: "bold", color: C.ink })}">${t(INTRO.title)}</span>`, { style: { padding: `26px ${PAD}px 0` } }) +
+    INTRO.hello(b.total, b.outlets).map((s) => row(rich(s), { style: { ...txt(15), padding: `10px ${PAD}px 0` } })).join("") +
+    section(
+      INTRO.worksTitle,
+      table(INTRO.works.map(([h, d], i) => tr(
+        td(String(i + 1), { width: 34, valign: "top", style: { fontSize: 22, lineHeight: "26px", fontWeight: "bold", color: C.brand, padding: "10px 0" } }) +
+        td(`<span style="${css({ ...txt(15), fontWeight: "bold" })}">${t(h)}</span><br>${t(d)}`, { valign: "top", style: { ...txt(14, C.sub), padding: "10px 0" } }),
+      )).join("")),
+    ) +
+    section(INTRO.readTitle, lines(INTRO.read, () => "·")) +
+    row(t(INTRO.promise), { style: { ...txt(13, C.sub), padding: `14px ${PAD}px 0` } }) +
+    row(table(row(t(INTRO.bridge), { bgcolor: C.brand, align: "center", style: { fontSize: 15, lineHeight: "24px", fontWeight: "bold", color: "#FFFFFF", padding: "13px 16px" } })), { style: { padding: `26px ${PAD}px 0` } });
   const inner =
     // 이미지가 막혀도 붉은 바탕에 흰 제목이 글자로 보인다 (alt)
     row(`<img src="${t(src("title"))}" width="${TITLE_W}" height="${TITLE_H}" alt="${t(titleImage(b).alt)}" style="${css({ display: "block", width: "100%", maxWidth: TITLE_W, height: "auto", border: 0, fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">`, { bgcolor: C.brand }) +
     row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 ${ASSISTANT.name} (${ASSISTANT.short})</span><br><span style="${css({ fontSize: 12, color: "#F3D3CF" })}">${t(ASSISTANT.full)}</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
-    row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } }) +
+    (b.first ? intro() : row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } })) +
     (b.focus
       ? row(
           table(row(`<span style="${css({ ...txt(12, C.brand), fontWeight: "bold" })}">이번 주 초점</span><br><span style="${css({ fontSize: 19, lineHeight: "30px", fontWeight: "bold", color: C.ink })}">${t(theme.label)}</span><br><span style="${css(txt(14))}">${rich(b.focus)}</span>`, { bgcolor: C.brandTint, style: { padding: "16px 20px" } })),
@@ -129,7 +143,8 @@ export function renderBriefText(b: WeeklyBrief): string {
     questions: b.questions.length ? ["", "[함께 생각해 볼 질문]", ...b.questions.map((s, i) => `${i + 1}. ${s}`)] : [],
   };
   const out = [
-    `월요일 물류 브리핑 (${md(b.from)} ~ ${md(b.to)}, 기사 ${b.total}건)`, "", b.opener,
+    `월요일 물류 브리핑 (${md(b.from)} ~ ${md(b.to)}, 기사 ${b.total}건)`, "",
+    ...(b.first ? [INTRO.title, "", ...INTRO.hello(b.total, b.outlets).map(stripRich), "", `[${INTRO.worksTitle}]`, ...INTRO.works.map(([h, d], i) => `${i + 1}. ${h}: ${d}`), "", `[${INTRO.readTitle}]`, ...INTRO.read.map((s) => `· ${stripRich(s)}`), "", INTRO.promise, "", INTRO.bridge] : [b.opener]),
     ...(b.focus ? ["", `[이번 주 초점: ${theme.label}]`, stripRich(b.focus)] : []),
     "", "[1분 보고]", ...b.headlines.map((s) => `· ${stripRich(s)}`), ...theme.order.flatMap((k) => parts[k]),
   ];

@@ -21,7 +21,7 @@ var MAIL_TO = '';
 // 팀 발송 주소. 비어 있는 동안은 본인에게만 갑니다. 여러 명은 쉼표로 구분하거나 팀 메일링 주소 하나
 var TEAM_TO = '';
 
-// 메일함에 보이는 보낸 사람 이름. TIA = Tech Innovation Assistant
+// 보낸 사람 이름은 메일 제목 맨 앞의 [이름]을 따라간다 (이름이 바뀌어도 이 스크립트를 고칠 필요 없음). 아래는 제목에 이름이 없을 때 쓰는 값
 var SENDER_NAME = '티아';
 
 var JARVIS_SHEET = 'Weekly_Briefs';
@@ -110,9 +110,11 @@ function jarvisSend_(brief, to, prefix) {
     images[id] = Utilities.newBlob(Utilities.base64Decode(brief.images[id]), 'image/png', id + '.png');
   });
   var safe = OWNER_NAME.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  var sender = /^\[([^\]]+)\]/.exec(brief.subject);
   MailApp.sendEmail({
     to: to,
-    name: SENDER_NAME,
+    replyTo: jarvisMe_(), // 받은 분의 회신은 본인 주소로
+    name: sender ? sender[1] : SENDER_NAME,
     subject: prefix + brief.subject,
     body: brief.text.split('{{OWNER}}').join(OWNER_NAME),
     htmlBody: brief.html.split('{{OWNER}}').join(safe),

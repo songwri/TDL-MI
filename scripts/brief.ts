@@ -20,12 +20,14 @@ import { weekStart } from "@/lib/insights/compute";
 async function main() {
   const online = storeMode() === "sheets" && sheetsEnabled();
   if (storeMode() === "sheets" && !online) throw new Error("시트 연결 설정(SHEETS_WEBAPP_URL, SHEETS_WEBAPP_TOKEN)이 없습니다.");
-  const thisKey = weekStart(new Date().toISOString());
+  // BRIEF_NEXT=1: 다음 월요일 메일을 미리 만들어 본다. 월요일 새벽 정기 실행이 완성된 한 주로 같은 줄을 고쳐 쓴다
+  const now = new Date(Date.now() + (process.env.BRIEF_NEXT === "1" ? 7 * 86400_000 : 0));
+  const thisKey = weekStart(now.toISOString());
   // 최근 5주에 해설한 주제는 건너뛴다. 같은 주를 다시 만들 때는 그 주의 주제를 빼고 본다 (다시 돌려도 결과가 같게)
   const past = online ? (await sheets.listBriefTopics()).filter((t) => t.key < thisKey).sort((x, y) => x.key.localeCompare(y.key)) : [];
   const recentTopics = past.slice(-5).map((t) => t.topic);
   const recentThemes = past.slice(-2).map((t) => themeOfSubject(t.subject));
-  const b = computeBrief(await getAllArticles(), { recentTopics, recentThemes });
+  const b = computeBrief(await getAllArticles(), { now, recentTopics, recentThemes });
 
   // 해외 기사 요약은 시트 스크립트의 구글 번역으로 옮긴다. 실패하면 원문 그대로
   const en = b.picks.filter((p) => p.summary && !/[가-힣]/.test(p.summary));
@@ -46,7 +48,7 @@ async function main() {
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, `${b.key}.html`), html, "utf8");
   }
-  console.log(`브리핑 저장: ${b.key} · 초점 ${b.theme.key} · 지난주 기사 ${b.total}건 · 주요 기사 ${b.picks.length}건 · 다이어그램 ${Object.keys(images).length}개 · 새 이슈 ${b.issues.length}개 · 동종사 ${b.picks.filter((p) => p.peers.length).length}건 · 주요 기사에서 뺀 기사 ${JSON.stringify(b.skipped)}`);
+  console.log(`브리핑 저장: ${b.key} ${b.first ? " · 첫 호 소개 포함" : ""} · 초점 ${b.theme.key} · 지난주 기사 ${b.total}건 · 주요 기사 ${b.picks.length}건 · 다이어그램 ${Object.keys(images).length}개 · 새 이슈 ${b.issues.length}개 · 동종사 ${b.picks.filter((p) => p.peers.length).length}건 · 주요 기사에서 뺀 기사 ${JSON.stringify(b.skipped)}`);
 }
 
 main().catch((e) => {

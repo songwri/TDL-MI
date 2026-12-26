@@ -2,7 +2,7 @@ import { CL_RELEVANCE, PEERS, TRACKED_TECH, type StageKey } from "@/config/insig
 import { PEER_CAP, THEMES, THEME_BOOST } from "@/config/brief-themes";
 import { ISSUE } from "@/config/brief-issues";
 import { MIN_SCORE, NOISE } from "@/config/brief-priority";
-import { ASSISTANT, CLOSERS, FUTURE_NOTES, OPENERS, type FutureNote } from "@/config/jarvis";
+import { ASSISTANT, CLOSERS, FIRST_ISSUE, FUTURE_NOTES, OPENERS, type FutureNote } from "@/config/jarvis";
 import { computeInsights, detectSignals, primarySignal, weekStart } from "@/lib/insights/compute";
 import { tokenize } from "@/lib/mi";
 import { extractKeywords, isPersonalNews } from "@/lib/mi/matcher";
@@ -52,6 +52,10 @@ export interface TechShift {
 export interface WeeklyBrief {
   /** 발송 월요일 (YYYY-MM-DD). 시트 줄의 키 */
   key: string;
+  /** 첫 호: 메일 소개를 넣는다 */
+  first: boolean;
+  /** 지난주 기사가 나온 매체 수 */
+  outlets: number;
   /** 다룬 기간 */
   from: string;
   to: string;
@@ -322,7 +326,8 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   const mood = !week.length ? "quiet" : risk.base >= 5 && risk.pct >= 30 ? "risk" : avgTotal && week.length >= avgTotal * 1.3 ? "busy" : avgTotal && week.length <= avgTotal * 0.7 ? "quiet" : "normal";
   return {
     key, from, to,
-    subject: `[${ASSISTANT.name}] 월요일 물류 브리핑 · ${T.label}${theme.key === "issue" && big ? `: ${big.label}` : picks[0] ? `: ${short(picks[0].title, 34)}` : ""}`,
+    first: key === FIRST_ISSUE, outlets: new Set(week.map((i) => i.a.source)).size,
+    subject: `[${ASSISTANT.name}] ${key === FIRST_ISSUE ? "첫 " : ""}월요일 물류 브리핑 · ${T.label}${theme.key === "issue" && big ? `: ${big.label}` : picks[0] ? `: ${short(picks[0].title, 34)}` : ""}`,
     opener: `안녕하세요. ${OPENERS[mood][seed % OPENERS[mood].length]}`,
     closer: CLOSERS[seed % CLOSERS.length],
     headlines, total: week.length, avgTotal, priorWeeks, picks, skipped, theme, focus, issues,

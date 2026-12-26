@@ -226,7 +226,8 @@ describe("월요일 티아 브리핑", () => {
   it("팀 전체가 받는 메일: 특정인을 부르거나 가벼운 농담을 하지 않음", () => {
     const all = [...Object.values(OPENERS).flat(), ...CLOSERS].join();
     expect(all).not.toMatch(/척|수당|반품|커피|님,/);
-    expect(renderBriefText(computeBrief(base(), { now: NOW }))).not.toContain("{{OWNER}}");
+    const text = renderBriefText(computeBrief(base(), { now: NOW }));
+    expect(text.replace("저는 {{OWNER}}의 인텔리전트 어시스턴트", "")).not.toContain("{{OWNER}}"); // 첫 호 소개에서 한 번만
   });
 
   it("추적 기술 전부에 해설이 있음", () => {
@@ -245,7 +246,7 @@ describe("월요일 티아 브리핑", () => {
 function runJarvis(rows: string[][], nowIso: string, team = "") {
   let now = Date.parse(nowIso);
   const triggers: { fn: string; at?: number; weekly?: string }[] = [];
-  const mails: { to: string; subject: string; body: string; htmlBody?: string; inlineImages?: Record<string, unknown> }[] = [];
+  const mails: { to: string; subject: string; body: string; name?: string; replyTo?: string; htmlBody?: string; inlineImages?: Record<string, unknown> }[] = [];
   const props = new Map<string, string>();
   class FakeDate extends Date {
     constructor(v?: string | number) { super(v ?? now); }
@@ -277,6 +278,23 @@ function runJarvis(rows: string[][], nowIso: string, team = "") {
   };
 }
 
+describe("첫 호 소개", () => {
+  it("12월 28일 메일에만 들어가고, 숫자는 실제 집계이며, 다음 주부터는 평소 인사로 돌아감", () => {
+    const b = computeBrief(base(), { now: NOW }), html = renderBriefHtml(b), text = renderBriefText(b);
+    expect(b.key).toBe("2026-12-28");
+    expect(b.subject).toMatch(/^\[티아\] 첫 월요일 물류 브리핑 · /);
+    for (const s of [html, text]) {
+      expect(s).toContain("처음 인사드립니다. 티아입니다.");
+      expect(s).toContain(`매체 ${b.outlets}곳의 기사 ${b.total}건`);
+      expect(s).not.toContain(b.opener);
+    }
+    expect(html).not.toMatch(/<div|<svg|class=|\*\*/);
+    const next = computeBrief(base(), { now: new Date(NOW.getTime() + 7 * 86400_000) });
+    expect(next.first).toBe(false);
+    expect(renderBriefHtml(next) + renderBriefText(next) + next.subject).not.toMatch(/처음 인사|이렇게 일합니다|첫 월요일/);
+  });
+});
+
 describe("티아 발송 스크립트 (apps-script/Jarvis.gs)", () => {
   const seed = async () => {
     const fake = createFakeSheets();
@@ -301,6 +319,7 @@ describe("티아 발송 스크립트 (apps-script/Jarvis.gs)", () => {
     expect(j.mails).toHaveLength(1);
     expect(j.mails[0].to).toBe("me@example.com");
     expect(j.mails[0].htmlBody).toContain("홍길동 &lt;책임&gt;의 인텔리전트 티아");
+    expect(j.mails[0]).toMatchObject({ name: "티아", replyTo: "me@example.com" });
     expect(j.mails[0].htmlBody).toContain("</html>");
     expect(j.mails[0].htmlBody! + j.mails[0].body).not.toContain("{{OWNER}}");
     expect(j.mails[0].inlineImages).toEqual({ mix: { n: 80_000, type: "image/png", name: "mix.png" }, shift: { n: 4, type: "image/png", name: "shift.png" } });
