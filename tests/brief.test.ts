@@ -33,7 +33,7 @@ const base = () => [
   art("AMR 도입 확대하는 유통사", "2026-12-25"),
 ];
 
-describe("월요일 자비스 브리핑", () => {
+describe("월요일 타비스 브리핑", () => {
   it("한국 시간 기준 지난주 월~일만 다루고, 오늘 기사와 그 전 기사는 섞지 않음", () => {
     const edge = [art("AMR 일요일 밤", "x", { publishedAt: "2026-12-27T14:59:00Z" }), art("AMR 월요일 새벽", "x", { publishedAt: "2026-12-27T15:01:00Z" }), art("AMR 전주 일요일", "x", { publishedAt: "2026-12-20T14:59:00Z" })];
     const b = computeBrief(edge, { now: NOW });
@@ -202,7 +202,9 @@ describe("월요일 자비스 브리핑", () => {
     const arts = [...base(), art('AMR <script>alert(1)</script> 도입 & "확대"', "2026-12-26")];
     const b = computeBrief(arts, { now: NOW });
     const html = renderBriefHtml(b);
-    expect(html).toContain("{{OWNER}}의 인텔리전트 자비스");
+    expect(html).toContain("{{OWNER}}의 인텔리전트 타비스 (T.A.R.V.I.S)");
+    expect(html).toContain("Tech-driven Automated Research &amp; Vision Intelligence System");
+    expect(html + b.subject).not.toContain("자비스");
     expect(html).not.toMatch(/<script|<div|<svg|class=/);
     expect(html).toContain("a=1&amp;b=2");
     expect(html).not.toContain("**");
@@ -275,7 +277,7 @@ function runJarvis(rows: string[][], nowIso: string, team = "") {
   };
 }
 
-describe("자비스 발송 스크립트 (apps-script/Jarvis.gs)", () => {
+describe("타비스 발송 스크립트 (apps-script/Jarvis.gs)", () => {
   const seed = async () => {
     const fake = createFakeSheets();
     process.env.GOOGLE_SHEETS_SPREADSHEET_ID = "x";
@@ -298,7 +300,7 @@ describe("자비스 발송 스크립트 (apps-script/Jarvis.gs)", () => {
     expect(j.next()).toBe("2026-12-27T22:30:00.000Z"); // 07:30 KST
     expect(j.mails).toHaveLength(1);
     expect(j.mails[0].to).toBe("me@example.com");
-    expect(j.mails[0].htmlBody).toContain("홍길동 &lt;책임&gt;의 인텔리전트 자비스");
+    expect(j.mails[0].htmlBody).toContain("홍길동 &lt;책임&gt;의 인텔리전트 타비스");
     expect(j.mails[0].htmlBody).toContain("</html>");
     expect(j.mails[0].htmlBody! + j.mails[0].body).not.toContain("{{OWNER}}");
     expect(j.mails[0].inlineImages).toEqual({ mix: { n: 80_000, type: "image/png", name: "mix.png" }, shift: { n: 4, type: "image/png", name: "shift.png" } });

@@ -2,7 +2,7 @@ import { CL_RELEVANCE, PEERS, TRACKED_TECH, type StageKey } from "@/config/insig
 import { PEER_CAP, THEMES, THEME_BOOST } from "@/config/brief-themes";
 import { ISSUE } from "@/config/brief-issues";
 import { MIN_SCORE, NOISE } from "@/config/brief-priority";
-import { CLOSERS, FUTURE_NOTES, OPENERS, type FutureNote } from "@/config/jarvis";
+import { ASSISTANT, CLOSERS, FUTURE_NOTES, OPENERS, type FutureNote } from "@/config/jarvis";
 import { computeInsights, detectSignals, primarySignal, weekStart } from "@/lib/insights/compute";
 import { tokenize } from "@/lib/mi";
 import { extractKeywords, isPersonalNews } from "@/lib/mi/matcher";
@@ -14,7 +14,7 @@ import { pointsFor, priority, type Priority } from "./priority";
 import { MATCH, pickTheme, type Story, type ThemePick } from "./theme";
 
 /**
- * 월요일 아침 자비스 브리핑 계산. 수집 기사(제목·요약)만으로 코드가 계산하고 문장을 고른다 (AI 호출 없음).
+ * 월요일 아침 타비스 브리핑 계산. 수집 기사(제목·요약)만으로 코드가 계산하고 문장을 고른다 (AI 호출 없음).
  *
  * 비교 기준: 지난주(월~일, 한국 시간) vs 그 앞 4주의 주 평균. 기사가 하나도 없는 주(수집 전)는 평균에서 뺀다.
  */
@@ -322,7 +322,7 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
   const mood = !week.length ? "quiet" : risk.base >= 5 && risk.pct >= 30 ? "risk" : avgTotal && week.length >= avgTotal * 1.3 ? "busy" : avgTotal && week.length <= avgTotal * 0.7 ? "quiet" : "normal";
   return {
     key, from, to,
-    subject: `[자비스] 월요일 물류 브리핑 · ${T.label}${theme.key === "issue" && big ? `: ${big.label}` : picks[0] ? `: ${short(picks[0].title, 34)}` : ""}`,
+    subject: `[${ASSISTANT.name}] 월요일 물류 브리핑 · ${T.label}${theme.key === "issue" && big ? `: ${big.label}` : picks[0] ? `: ${short(picks[0].title, 34)}` : ""}`,
     opener: `안녕하세요. ${OPENERS[mood][seed % OPENERS[mood].length]}`,
     closer: CLOSERS[seed % CLOSERS.length],
     headlines, total: week.length, avgTotal, priorWeeks, picks, skipped, theme, focus, issues,

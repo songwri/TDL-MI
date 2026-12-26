@@ -1,5 +1,5 @@
 /**
- * 월요일 아침 자비스 브리핑 메일 (Google Apps Script)
+ * 월요일 아침 타비스 브리핑 메일 (Google Apps Script)
  *
  * 시트 Weekly_Briefs 탭에 준비된 브리핑을 매주 월요일 7시 30분에 메일로 보냅니다. 무료이고 별도 서비스가 필요 없습니다.
  *
@@ -8,10 +8,11 @@
  *       Code.gs 는 건드리지 않습니다. 다시 배포할 필요도 없습니다.
  * 시험: sendJarvisTest 를 실행하면 지금 준비된 브리핑을 본인만 한 통 받습니다. (팀 주소를 적어 둔 뒤에도 본인에게만 갑니다)
  * 팀 발송: 검수가 끝나면 TEAM_TO 에 팀 주소를 적고 저장합니다. 다음 월요일부터 팀 전원에게 갑니다.
+ * 함수 이름의 Jarvis 는 예전 이름입니다. 이미 설치한 월요일 예약이 이 이름으로 걸려 있어 바꾸지 않습니다.
  * 중지: stopJarvis 를 실행합니다.
  */
 
-// 메일 맨 위에 '○○의 인텔리전트 자비스' 로 표시할 이름. 예: '홍길동 책임'
+// 메일 맨 위에 '○○의 인텔리전트 타비스' 로 표시할 이름. 예: '홍길동 책임'
 var OWNER_NAME = '책임';
 
 // 검수용 메일을 받을 본인 주소. 비워 두면 이 스크립트를 설치한 구글 계정으로 보냅니다
@@ -19,6 +20,9 @@ var MAIL_TO = '';
 
 // 팀 발송 주소. 비어 있는 동안은 본인에게만 갑니다. 여러 명은 쉼표로 구분하거나 팀 메일링 주소 하나
 var TEAM_TO = '';
+
+// 메일함에 보이는 보낸 사람 이름. T.A.R.V.I.S = Tech-driven Automated Research & Vision Intelligence System
+var SENDER_NAME = '타비스';
 
 var JARVIS_SHEET = 'Weekly_Briefs';
 var JARVIS_TZ = 'Asia/Seoul';
@@ -62,7 +66,7 @@ function jarvisDeliver() {
     ScriptApp.newTrigger('jarvisDeliver').timeBased().after(30 * 60 * 1000).create();
     return;
   }
-  MailApp.sendEmail({ to: jarvisMe_(), name: '자비스', subject: '[자비스] 이번 주 브리핑을 준비하지 못했습니다', body: '시트에 오늘 날짜(' + key + ')의 브리핑이 없습니다.\nGitHub 저장소의 Actions > weekly-brief 실행 결과를 확인해 주세요.' });
+  MailApp.sendEmail({ to: jarvisMe_(), name: SENDER_NAME, subject: '[' + SENDER_NAME + '] 이번 주 브리핑을 준비하지 못했습니다', body: '시트에 오늘 날짜(' + key + ')의 브리핑이 없습니다.\nGitHub 저장소의 Actions > weekly-brief 실행 결과를 확인해 주세요.' });
 }
 
 /** 시험 발송: 가장 최근 브리핑을 지금 보낸다 (월요일 발송에는 영향 없음) */
@@ -108,7 +112,7 @@ function jarvisSend_(brief, to, prefix) {
   var safe = OWNER_NAME.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   MailApp.sendEmail({
     to: to,
-    name: '자비스',
+    name: SENDER_NAME,
     subject: prefix + brief.subject,
     body: brief.text.split('{{OWNER}}').join(OWNER_NAME),
     htmlBody: brief.html.split('{{OWNER}}').join(safe),

@@ -1,6 +1,6 @@
 import { COLORS as C } from "@/config/brand";
 import { THEMES, type BodyChart, type SectionKey } from "@/config/brief-themes";
-import { OWNER } from "@/config/jarvis";
+import { ASSISTANT, OWNER } from "@/config/jarvis";
 import { CHART_W } from "@/lib/charts/svg";
 import { FONT, css, link, row, t, table, td, tr } from "@/lib/email/inline";
 import { parseRich, stripRich } from "@/lib/report/rich";
@@ -8,7 +8,7 @@ import { briefCharts, type BriefChartId } from "./charts";
 import type { WeeklyBrief } from "./compute";
 import { TITLE_H, TITLE_W, titleImage } from "./title";
 
-/** 자비스 브리핑 메일. 리포트 템플릿과 같은 규칙(table + 인라인 스타일, div·SVG 없음, 640px). 다이어그램은 PNG 로 메일에 첨부한다 */
+/** 타비스 브리핑 메일. 리포트 템플릿과 같은 규칙(table + 인라인 스타일, div·SVG 없음, 640px). 다이어그램은 PNG 로 메일에 첨부한다 */
 const WIDTH = 640, PAD = 32;
 const txt = (size: number, color: string = C.ink, extra: Record<string, string | number> = {}) => ({ fontSize: size, lineHeight: `${Math.round(size * 1.7)}px`, color, ...extra });
 const rich = (s: string) => parseRich(s).map((p) => (p.hl ? `<span style="${css({ fontWeight: "bold", backgroundColor: "#FFEDA8", padding: "0 2px" })}">${t(p.text)}</span>` : t(p.text))).join("");
@@ -98,7 +98,7 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
   const inner =
     // 이미지가 막혀도 붉은 바탕에 흰 제목이 글자로 보인다 (alt)
     row(`<img src="${t(src("title"))}" width="${TITLE_W}" height="${TITLE_H}" alt="${t(titleImage(b).alt)}" style="${css({ display: "block", width: "100%", maxWidth: TITLE_W, height: "auto", border: 0, fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">`, { bgcolor: C.brand }) +
-    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 자비스</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
+    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 ${ASSISTANT.name} (${ASSISTANT.short})</span><br><span style="${css({ fontSize: 11, color: "#F3D3CF" })}">${t(ASSISTANT.full)}</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
     row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } }) +
     (b.focus
       ? row(
@@ -109,7 +109,7 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
     section("1분 보고", lines(b.headlines, () => "·")) +
     theme.order.map((k) => parts[k]).join("") +
     row(t(b.closer), { style: { ...txt(14), padding: `28px ${PAD}px 0` } }) +
-    row("— 자비스 드림", { style: { ...txt(14, C.sub), padding: `2px ${PAD}px 0` } }) +
+    row(`— ${ASSISTANT.name} 드림`, { style: { ...txt(14, C.sub), padding: `2px ${PAD}px 0` } }) +
     row(t("수집 기사의 제목과 요약을 프로그램이 집계해 자동으로 작성했습니다. 기사 수는 수집한 매체 안에서 센 것이며 시장 전체를 뜻하지 않습니다. 주요 기사는 동종사, 도입 단계, 수주·비용·규제·투자 내용을 기준으로 고르며 학회·수상·홍보성 기사는 뺍니다. '볼 점'과 '미래물류 한 토막'은 미리 써 둔 일반 안내로 특정 기사의 내용이 아닙니다."), {
       style: { ...txt(11, C.mute), padding: `20px ${PAD}px 28px` },
     });
@@ -133,5 +133,5 @@ export function renderBriefText(b: WeeklyBrief): string {
     ...(b.focus ? ["", `[이번 주 초점: ${theme.label}]`, stripRich(b.focus)] : []),
     "", "[1분 보고]", ...b.headlines.map((s) => `· ${stripRich(s)}`), ...theme.order.flatMap((k) => parts[k]),
   ];
-  return [...out, "", b.closer, "— 자비스 드림"].join("\n");
+  return [...out, "", b.closer, `— ${ASSISTANT.name} 드림`].join("\n");
 }

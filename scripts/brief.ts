@@ -1,5 +1,5 @@
 /**
- * 월요일 자비스 브리핑 만들기:  npm run brief
+ * 월요일 타비스 브리핑 만들기:  npm run brief
  * 지난주(월~일) 기사로 브리핑을 써서 시트 Weekly_Briefs 탭에 저장한다. 메일은 apps-script/Jarvis.gs 가 월요일 7시 30분에 보낸다.
  * 시트를 쓰지 않는 내 PC 모드에서는 data/brief/<날짜>.html 로만 저장한다 (미리보기용).
  * GitHub Actions 로그는 공개되므로 기사 내용은 출력하지 않는다.
