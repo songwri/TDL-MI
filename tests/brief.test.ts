@@ -1,0 +1,173 @@
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { describe, expect, it } from "vitest";
+import { TRACKED_TECH } from "@/config/insights";
+import { FUTURE_NOTES } from "@/config/jarvis";
+import { brief2, computeBrief } from "@/lib/brief/compute";
+import { josa } from "@/lib/brief/josa";
+import { renderBriefHtml, renderBriefText } from "@/lib/brief/render";
+import { upsertBriefRow, __setClient, listBriefTopics } from "@/lib/store/sheets";
+import type { Article } from "@/lib/types";
+import { createFakeSheets } from "./fakeSheets";
+
+// 한국 시간 2026-12-28(월) 03:37
+const NOW = new Date("2026-12-27T18:37:00Z");
+let n = 0;
+const art = (title: string, date: string, extra: Partial<Article> = {}): Article => ({
+  id: `B${++n}`, collectedAt: date, publishedAt: `${date}T03:00:00Z`, source: "매체", region: "KR", title, link: `https://x/${n}?a=1&b=2`,
+  summary: "", category: "기타", keywords: [], selected: false, ...extra,
+});
+
+const base = () => [
+  // 앞 4주: 소터가 매주 2건, AMR 1건
+  ...["2026-11-25", "2026-12-02", "2026-12-09", "2026-12-16"].flatMap((d, i) => [art(`소터 증설 소식 ${i}번째 현장`, d), art(`분류기 신제품 공개 행사 ${i}회차`, d), art(`AMR 시범 운영 ${i}단계`, d)]),
+  // 지난주(12/21~12/27)
+  art("휴머노이드 물류센터 투입 시범 운영 시작", "2026-12-21"),
+  art("물류센터 휴머노이드 투입 시범 운영 시작한다", "2026-12-22"),
+  art("휴머노이드 스타트업 투자 유치 성공", "2026-12-23"),
+  art("CJ대한통운, 터미널 자동화 지연 우려", "2026-12-24", { summary: "CJ대한통운은 일정이 지연됐다고 밝혔다." }),
+  art("AMR 도입 확대하는 유통사", "2026-12-25"),
+];
+
+describe("월요일 자비스 브리핑", () => {
+  it("한국 시간 기준 지난주 월~일만 다루고, 오늘 기사와 그 전 기사는 섞지 않음", () => {
+    const edge = [art("AMR 일요일 밤", "x", { publishedAt: "2026-12-27T14:59:00Z" }), art("AMR 월요일 새벽", "x", { publishedAt: "2026-12-27T15:01:00Z" }), art("AMR 전주 일요일", "x", { publishedAt: "2026-12-20T14:59:00Z" })];
+    const b = computeBrief(edge, { now: NOW });
+    expect([b.key, b.from, b.to, b.total]).toEqual(["2026-12-28", "2026-12-21", "2026-12-27", 1]);
+    // 주중에 다시 돌려도 같은 주를 다룬다
+    expect(computeBrief(edge, { now: new Date("2026-12-31T03:00:00Z") }).key).toBe("2026-12-28");
+  });
+
+  it("앞 4주 평균과 비교해 새로 등장·줄어듦을 찾고 숫자가 실제 건수와 같음", () => {
+    const b = computeBrief(base(), { now: NOW });
+    expect(b.priorWeeks).toBe(4);
+    expect(b.avgTotal).toBe(3);
+    expect(b.shifts.find((s) => s.name === "휴머노이드")).toMatchObject({ now: 3, avg: 0, kind: "new" });
+    expect(b.shifts.find((s) => s.name === "소터")).toMatchObject({ now: 0, avg: 2, kind: "down" });
+    expect(b.subject).toContain("휴머노이드");
+    expect(b.changes.join()).toContain("**소터**는 주 평균 2건에서 0건");
+  });
+
+  it("같은 소식은 하나로 묶고, 동종사 리스크 기사도 주요 기사에 듦", () => {
+    const b = computeBrief(base(), { now: NOW });
+    const dup = b.picks.filter((p) => p.title.includes("시범 운영 시작"));
+    expect(dup).toHaveLength(1);
+    expect(dup[0].others).toBe(1);
+    const cj = b.picks.find((p) => p.peers.includes("CJ대한통운"))!;
+    expect(cj.signal).toBe("doubt");
+    expect(b.questions.some((q) => q.includes(cj.title))).toBe(true);
+  });
+
+  it("최근 해설한 주제는 건너뜀", () => {
+    expect(computeBrief(base(), { now: NOW }).future?.name).toBe("휴머노이드");
+    expect(computeBrief(base(), { now: NOW, recentTopics: ["휴머노이드"] }).future?.name).toBe("AMR");
+  });
+
+  it("비교할 과거가 없거나 지난주 기사가 없어도 지어내지 않고 그대로 알림", () => {
+    const first = computeBrief([art("AMR 도입", "2026-12-22")], { now: NOW });
+    expect(first.avgTotal).toBeNull();
+    expect(first.changes[0]).toContain("비교할 이전 기사가 아직 없습니다");
+    const none = computeBrief([], { now: NOW });
+    expect(none.changes[0]).toContain("수집된 기사가 없습니다");
+    expect(renderBriefHtml(none)).not.toContain("무엇이 중요했나");
+  });
+
+  it("메일 HTML: 이름 자리만 남기고, 특수문자를 처리하며, 메일에서 깨지는 요소가 없음", () => {
+    const arts = [...base(), art('AMR <script>alert(1)</script> 도입 & "확대"', "2026-12-26")];
+    const b = computeBrief(arts, { now: NOW });
+    const html = renderBriefHtml(b);
+    expect(html).toContain("{{OWNER}}의 인텔리전트 자비스");
+    expect(html).not.toMatch(/<script|<div|<svg|class=/);
+    expect(html).toContain("a=1&amp;b=2");
+    expect(html).not.toContain("**");
+    expect(renderBriefText(b)).not.toContain("**");
+  });
+
+  it("추적 기술 전부에 해설이 있음", () => {
+    expect(TRACKED_TECH.filter((t) => !FUTURE_NOTES[t.name])).toEqual([]);
+  });
+
+  it("조사와 요약 자르기", () => {
+    expect(["소터", "AMR", "디지털 트윈", "AGV"].map((w) => w + josa(w, "은", "는"))).toEqual(["소터는", "AMR은", "디지털 트윈은", "AGV는"]);
+    expect(brief2("짧다.")).toBe("짧다.");
+    const long = `${"가".repeat(60)}했다. ${"나".repeat(200)}`;
+    expect(brief2(long)).toBe(`${"가".repeat(60)}했다.`);
+  });
+});
+
+/** apps-script/Jarvis.gs 를 가짜 구글 환경에서 실행 */
+function runJarvis(rows: string[][], nowIso: string) {
+  let now = Date.parse(nowIso);
+  const triggers: { fn: string; at?: number; weekly?: string }[] = [];
+  const mails: { to: string; subject: string; body: string; htmlBody?: string }[] = [];
+  const props = new Map<string, string>();
+  class FakeDate extends Date {
+    constructor(v?: string | number) { super(v ?? now); }
+    static now() { return now; }
+  }
+  const ctx = vm.createContext({
+    Date: FakeDate, Logger: { log() {} },
+    ScriptApp: {
+      WeekDay: { MONDAY: "MONDAY" },
+      getProjectTriggers: () => triggers.map((t) => ({ t, getHandlerFunction: () => t.fn })),
+      deleteTrigger: (x: { t: (typeof triggers)[number] }) => triggers.splice(triggers.indexOf(x.t), 1),
+      newTrigger: (fn: string) => {
+        const t: (typeof triggers)[number] = { fn };
+        const c = { timeBased: () => c, onWeekDay: (d: string) => ((t.weekly = d), c), atHour: () => c, inTimezone: () => c, at: (d: Date) => ((t.at = d.getTime()), c), after: (ms: number) => ((t.at = now + ms), c), create: () => triggers.push(t) };
+        return c;
+      },
+    },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props.get(k) ?? null, setProperty: (k: string, v: string) => props.set(k, v) }) },
+    Session: { getEffectiveUser: () => ({ getEmail: () => "me@example.com" }) },
+    Utilities: { formatDate: (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10) },
+    MailApp: { getRemainingDailyQuota: () => 100, sendEmail: (m: (typeof mails)[number]) => mails.push(m) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => ({ getLastRow: () => rows.length, getRange: (r: number, _c: number, h: number, w: number) => ({ getValues: () => rows.slice(r - 1, r - 1 + h).map((x) => Array.from({ length: w }, (_, i) => x[i] ?? "")) }) }) }) },
+  });
+  vm.runInContext(fs.readFileSync(path.join(process.cwd(), "apps-script/Jarvis.gs"), "utf8").replace("var OWNER_NAME = '책임'", "var OWNER_NAME = '홍길동 <책임>'"), ctx);
+  return {
+    mails, triggers, call: (fn: string) => vm.runInContext(`${fn}()`, ctx),
+    /** 다음 1회성 예약 시각으로 이동해 실행 */
+    next() { const t = triggers.find((x) => x.at)!; now = t.at!; this.call(t.fn); return new Date(t.at!).toISOString(); },
+  };
+}
+
+describe("자비스 발송 스크립트 (apps-script/Jarvis.gs)", () => {
+  const seed = async () => {
+    const fake = createFakeSheets();
+    process.env.GOOGLE_SHEETS_SPREADSHEET_ID = "x";
+    __setClient(fake.client);
+    const b = computeBrief(base(), { now: NOW });
+    const row = { key: b.key, subject: b.subject, topic: b.future!.name, createdAt: "t", text: renderBriefText(b), html: renderBriefHtml(b).padEnd(60_000, " ") };
+    await upsertBriefRow(row);
+    await upsertBriefRow(row); // 다시 만들어도 한 줄
+    expect(await listBriefTopics()).toEqual([{ key: "2026-12-28", topic: "휴머노이드" }]);
+    __setClient(null);
+    return fake.tabs.get("Weekly_Briefs")!.map((r) => r.map(String));
+  };
+
+  it("웹이 저장한 줄을 읽어 월요일 7시 30분에 한 번만, 이름을 넣어 보냄", async () => {
+    const j = runJarvis(await seed(), "2026-12-27T20:20:00Z"); // 월 05:20 KST
+    j.call("installJarvis");
+    j.call("installJarvis"); // 두 번 설치해도 예약은 하나
+    expect(j.triggers).toHaveLength(1);
+    j.call("jarvisWakeUp");
+    expect(j.next()).toBe("2026-12-27T22:30:00.000Z"); // 07:30 KST
+    expect(j.mails).toHaveLength(1);
+    expect(j.mails[0].to).toBe("me@example.com");
+    expect(j.mails[0].htmlBody).toContain("홍길동 &lt;책임&gt;의 인텔리전트 자비스");
+    expect(j.mails[0].htmlBody).toContain("</html>");
+    expect(j.mails[0].htmlBody! + j.mails[0].body).not.toContain("{{OWNER}}");
+    j.call("jarvisDeliver");
+    expect(j.mails).toHaveLength(1);
+  });
+
+  it("브리핑이 없으면 30분씩 기다리다가 알림 메일을 보내고 멈춤", () => {
+    const j = runJarvis([["발송일(월)"]], "2026-12-27T20:20:00Z");
+    j.call("jarvisWakeUp");
+    for (let i = 0; i < 7; i++) j.next();
+    expect(j.mails).toHaveLength(1);
+    expect(j.mails[0].subject).toContain("준비하지 못했습니다");
+    expect(j.triggers).toHaveLength(0);
+  });
+});

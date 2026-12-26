@@ -16,7 +16,8 @@
     "sources": "tsx scripts/sources.ts",
     "report": "tsx scripts/report.ts",
     "make:mark": "tsx scripts/make-mark.ts",
-    "indicators": "tsx scripts/indicators.ts"
+    "indicators": "tsx scripts/indicators.ts",
+    "brief": "tsx scripts/brief.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",

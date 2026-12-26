@@ -1,0 +1,48 @@
+/**
+ * 월요일 자비스 브리핑 만들기:  npm run brief
+ * 지난주(월~일) 기사로 브리핑을 써서 시트 Weekly_Briefs 탭에 저장한다. 메일은 apps-script/Jarvis.gs 가 월요일 7시 30분에 보낸다.
+ * 시트를 쓰지 않는 내 PC 모드에서는 data/brief/<날짜>.html 로만 저장한다 (미리보기용).
+ * GitHub Actions 로그는 공개되므로 기사 내용은 출력하지 않는다.
+ */
+import fs from "node:fs/promises";
+import path from "node:path";
+import { computeBrief, brief2 } from "@/lib/brief/compute";
+import { renderBriefHtml, renderBriefText } from "@/lib/brief/render";
+import { config, sheetsEnabled, storeMode } from "@/lib/config";
+import { getAllArticles } from "@/lib/store";
+import * as sheets from "@/lib/store/sheets";
+import { translateTitles } from "@/lib/translate";
+import { weekStart } from "@/lib/insights/compute";
+
+async function main() {
+  const online = storeMode() === "sheets" && sheetsEnabled();
+  if (storeMode() === "sheets" && !online) throw new Error("시트 연결 설정(SHEETS_WEBAPP_URL, SHEETS_WEBAPP_TOKEN)이 없습니다.");
+  const thisKey = weekStart(new Date().toISOString());
+  // 최근 5주에 해설한 주제는 건너뛴다. 같은 주를 다시 만들 때는 그 주의 주제를 빼고 본다 (다시 돌려도 결과가 같게)
+  const recentTopics = online ? (await sheets.listBriefTopics()).filter((t) => t.key < thisKey).slice(-5).map((t) => t.topic) : [];
+  const b = computeBrief(await getAllArticles(), { recentTopics });
+
+  // 해외 기사 요약은 시트 스크립트의 구글 번역으로 옮긴다. 실패하면 원문 그대로
+  const en = b.picks.filter((p) => p.summary && !/[가-힣]/.test(p.summary));
+  if (online && en.length) {
+    try {
+      const ko = await translateTitles(en.map((p) => p.summary));
+      en.forEach((p, i) => { if (ko[i]) p.summary = brief2(ko[i]!); });
+    } catch (e) {
+      console.warn(`요약 번역 실패(원문으로 보냄): ${(e as Error).message}`);
+    }
+  }
+  const html = renderBriefHtml(b), text = renderBriefText(b);
+  if (online) await sheets.upsertBriefRow({ key: b.key, subject: b.subject, topic: b.future?.name ?? "", createdAt: new Date().toISOString(), text, html });
+  else {
+    const dir = path.join(config.dataDir, "brief");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, `${b.key}.html`), html, "utf8");
+  }
+  console.log(`브리핑 저장: ${b.key} · 지난주 기사 ${b.total}건 · 주요 기사 ${b.picks.length}건 · HTML ${html.length}자`);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

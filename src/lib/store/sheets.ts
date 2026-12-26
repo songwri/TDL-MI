@@ -11,6 +11,7 @@ export const ISSUE_SHEET = "Newsletter_Issues";
 export const BODY_SHEET = "Article_Bodies"; // 기사 본문 (작성 의뢰서용, 목록 조회와 분리)
 export const HANDOFF_SHEET = "Handoffs"; // 작성 의뢰서·작성본 (웹 서버에는 저장하지 않기 위함)
 export const INDICATOR_SHEET = "Indicators"; // 공개 경제 지표 (트렌드 인사이트 페이지)
+export const BRIEF_SHEET = "Weekly_Briefs"; // 월요일 자비스 브리핑 (apps-script/Jarvis.gs 가 읽어서 메일로 보냄)
 export const VENDOR_SHEET = "Vendors"; // 물류기술 공급사 (팀이 직접 입력·보강)
 
 export const ARTICLE_HEADERS = [
@@ -271,6 +272,41 @@ export async function upsertIndicatorRow(r: IndicatorRow) {
   const row = (await idRowIndex(INDICATOR_SHEET)).get(r.id);
   if (row) await getClient().spreadsheets.values.update({ spreadsheetId: sid(), range: `${INDICATOR_SHEET}!A${row}`, valueInputOption: "RAW", requestBody: { values } });
   else await appendRows(INDICATOR_SHEET, values);
+}
+
+/** 월요일 브리핑: 주마다 한 줄. 열 순서는 apps-script/Jarvis.gs 와 같아야 한다 */
+export const BRIEF_HEADERS = ["발송일(월)", "제목", "해설 주제", "생성일시", "글자 버전", "HTML", "HTML(이어짐1)", "HTML(이어짐2)"] as const;
+export interface BriefRow {
+  key: string;
+  subject: string;
+  topic: string;
+  createdAt: string;
+  text: string;
+  html: string;
+}
+
+/** 탭은 브리핑을 처음 만들 때만 생긴다 (웹 접속 때 만들지 않음) */
+async function ensureBriefSheet() {
+  const api = getClient();
+  const meta = await api.spreadsheets.get({ spreadsheetId: sid(), fields: "sheets.properties.title" });
+  if (meta.data.sheets?.some((s) => s.properties?.title === BRIEF_SHEET)) return;
+  await api.spreadsheets.batchUpdate({ spreadsheetId: sid(), requestBody: { requests: [{ addSheet: { properties: { title: BRIEF_SHEET, gridProperties: { frozenRowCount: 1 } } } }] } });
+  await api.spreadsheets.values.update({ spreadsheetId: sid(), range: `${BRIEF_SHEET}!A1`, valueInputOption: "RAW", requestBody: { values: [[...BRIEF_HEADERS]] } });
+}
+
+export async function listBriefTopics(): Promise<{ key: string; topic: string }[]> {
+  await ensureBriefSheet();
+  return (await readRows(BRIEF_SHEET)).filter((r) => r[0]).map((r) => ({ key: r[0], topic: r[2] ?? "" }));
+}
+
+export async function upsertBriefRow(b: BriefRow) {
+  if (b.html.length > CELL_LIMIT * 3) throw new Error(`브리핑 HTML 이 너무 깁니다 (${b.html.length}자)`);
+  await ensureBriefSheet();
+  const chunks = [0, 1, 2].map((k) => b.html.slice(k * CELL_LIMIT, (k + 1) * CELL_LIMIT));
+  const values = [[b.key, b.subject, b.topic, b.createdAt, b.text.slice(0, CELL_LIMIT), ...chunks]];
+  const row = (await idRowIndex(BRIEF_SHEET)).get(b.key);
+  if (row) await getClient().spreadsheets.values.update({ spreadsheetId: sid(), range: `${BRIEF_SHEET}!A${row}`, valueInputOption: "RAW", requestBody: { values } });
+  else await appendRows(BRIEF_SHEET, values);
 }
 
 /** 공급사 탭: 팀이 입력한 줄 그대로 (빈 회사명 제외) */

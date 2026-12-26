@@ -1,0 +1,38 @@
+name: weekly-brief
+
+# 월요일 새벽(한국시간)에 지난주 기사로 자비스 브리핑을 써서 시트 Weekly_Briefs 탭에 넣는다.
+# 메일은 여기서 보내지 않는다. 시트에 붙인 apps-script/Jarvis.gs 가 월요일 7시 30분에 보낸다.
+# (GitHub 예약 작업은 늦어질 수 있어 두 번 돌린다. 다시 돌아도 같은 줄을 고쳐 쓴다)
+on:
+  schedule:
+    - cron: "37 18 * * 0" # 한국시간 월요일 03:37 (새벽 수집 뒤)
+    - cron: "13 21 * * 0" # 한국시간 월요일 06:13 (예비 수집 뒤)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-brief
+  cancel-in-progress: false
+
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Write the Monday brief into Google Sheets
+        env:
+          STORE_MODE: sheets
+          DATA_DIR: ${{ runner.temp }}/tdl-mi
+          SHEETS_WEBAPP_URL: ${{ secrets.SHEETS_WEBAPP_URL }}
+          SHEETS_WEBAPP_TOKEN: ${{ secrets.SHEETS_WEBAPP_TOKEN }}
+          GOOGLE_SHEETS_SPREADSHEET_ID: ${{ secrets.GOOGLE_SHEETS_SPREADSHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_KEY_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY_JSON }}
+        run: npm run brief
