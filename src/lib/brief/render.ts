@@ -1,10 +1,11 @@
 import { COLORS as C } from "@/config/brand";
 import { OWNER } from "@/config/jarvis";
 import { CHART_W } from "@/lib/charts/svg";
-import { FONT, css, link, row, spacer, t, table, td, tr } from "@/lib/email/inline";
+import { FONT, css, link, row, t, table, td, tr } from "@/lib/email/inline";
 import { parseRich, stripRich } from "@/lib/report/rich";
 import { briefCharts, type BriefChartId } from "./charts";
 import type { WeeklyBrief } from "./compute";
+import { TITLE_H, TITLE_W, titleImage } from "./title";
 
 /** 자비스 브리핑 메일. 리포트 템플릿과 같은 규칙(table + 인라인 스타일, div·SVG 없음, 640px). 다이어그램은 PNG 로 메일에 첨부한다 */
 const WIDTH = 640, PAD = 32;
@@ -17,8 +18,14 @@ const kst = (iso: string) => {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 };
 
-const section = (title: string, body: string) =>
-  row(table(row(t(title), { style: { ...txt(17, C.ink, { fontWeight: "bold" }), paddingBottom: 8, borderBottom: `1px solid ${C.ink}` } }) + spacer(8) + row(body)), { style: { padding: `28px ${PAD}px 0` } });
+/** 섹션 제목: 굵은 윗선(왼쪽 짧은 구간만 레드, 로고의 붉은 획과 같은 요소) + 큰 제목 */
+const section = (title: string, body: string) => {
+  const bar = (color: string, width?: number) => td("&nbsp;", { width, bgcolor: color, style: { height: 3, lineHeight: "3px", fontSize: 1 } });
+  return row(
+    table(row(table(tr(bar(C.brand, 48) + bar(C.ink)))) + row(t(title), { style: { fontSize: 21, lineHeight: "30px", fontWeight: "bold", color: C.ink, padding: "12px 0 6px" } }) + row(body)),
+    { style: { padding: `36px ${PAD}px 0` } },
+  );
+};
 const lines = (items: string[], mark: (i: number) => string) =>
   table(items.map((s, i) => tr(td(t(mark(i)), { width: 22, style: { ...txt(14, C.brand, { fontWeight: "bold" }), paddingTop: 6 } }) + td(rich(s), { style: { ...txt(14), paddingTop: 6 } }))).join(""));
 
@@ -50,10 +57,9 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
     .join("");
   const f = b.future;
   const inner =
-    row(
-      `<span style="${css({ fontSize: 12, lineHeight: "20px", color: "#FBE9E7" })}">${OWNER}의 인텔리전트 자비스</span><br><span style="${css({ fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">월요일 물류 브리핑</span><br><span style="${css({ fontSize: 13, lineHeight: "22px", color: "#FFFFFF" })}">${md(b.from)} ~ ${md(b.to)} · 수집 기사 ${b.total}건${b.avgTotal !== null ? ` (앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건)` : ""}</span>`,
-      { bgcolor: C.brand, style: { padding: `22px ${PAD}px` } },
-    ) +
+    // 이미지가 막혀도 붉은 바탕에 흰 제목이 글자로 보인다 (alt)
+    row(`<img src="${t(src("title"))}" width="${TITLE_W}" height="${TITLE_H}" alt="${t(titleImage(b).alt)}" style="${css({ display: "block", width: "100%", maxWidth: TITLE_W, height: "auto", border: 0, fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">`, { bgcolor: C.brand }) +
+    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 자비스</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
     row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } }) +
     section("1분 보고", lines(b.headlines, () => "·")) +
     (b.picks.length ? section("무엇이 중요했나", table(picks)) : "") +

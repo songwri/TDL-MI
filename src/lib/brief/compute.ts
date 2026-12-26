@@ -58,6 +58,8 @@ export interface WeeklyBrief {
   priorWeeks: number;
   picks: BriefPick[];
   shifts: TechShift[];
+  /** 요일별 기사 수 (월 → 일, 한국 시간) */
+  daily: number[];
   /** 지난주 기사 성격 (원그래프). prior 는 앞 4주 비중(%), 비교할 과거가 없으면 null */
   mix: { key: StageKey | "none"; count: number; pct: number; prior: number | null }[];
   /** 성숙도 곡선 위 기술 (최근 6개월, 단계 신호 3건 이상). lastWeek = 지난주 기사에 나온 기술 */
@@ -254,6 +256,7 @@ export function computeBrief(articles: Article[], opts: BriefOptions = {}): Week
     closer: CLOSERS[seed % CLOSERS.length],
     headlines, total: week.length, avgTotal, priorWeeks, picks,
     mix, curve,
+    daily: Array.from({ length: 7 }, (_, d) => week.filter((i) => (new Date(Date.parse(i.a.publishedAt) + 9 * 3600_000).getUTCDay() + 6) % 7 === d).length),
     shifts: [...new Set([...rising, ...fresh, ...falling, ...byNow])].slice(0, 7).sort((a, b) => b.now - a.now || b.avg - a.avg),
     changes, future, questions,
   };

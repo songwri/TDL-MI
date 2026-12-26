@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { computeBrief, brief2 } from "@/lib/brief/compute";
 import { renderBriefHtml, renderBriefText } from "@/lib/brief/render";
-import { briefCharts } from "@/lib/brief/charts";
+import { briefImages } from "@/lib/brief/charts";
 import { svgToPng } from "@/lib/charts/png";
 import { config, sheetsEnabled, storeMode } from "@/lib/config";
 import { getAllArticles } from "@/lib/store";
@@ -34,7 +34,7 @@ async function main() {
       console.warn(`요약 번역 실패(원문으로 보냄): ${(e as Error).message}`);
     }
   }
-  const images = Object.fromEntries(briefCharts(b).map((c) => [c.id, svgToPng(c.svg).toString("base64")]));
+  const images = Object.fromEntries(briefImages(b).map((c) => [c.id, svgToPng(c.svg).toString("base64")]));
   // 메일은 첨부 이미지(cid:), 내 PC 미리보기는 이미지를 파일 안에 넣는다
   const html = renderBriefHtml(b, online ? undefined : (id) => `data:image/png;base64,${images[id]}`), text = renderBriefText(b);
   if (online) await sheets.upsertBriefRow({ key: b.key, subject: b.subject, topic: b.future?.name ?? "", createdAt: new Date().toISOString(), text, html, images });

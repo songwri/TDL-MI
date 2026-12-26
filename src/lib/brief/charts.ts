@@ -9,8 +9,9 @@ import { CHART_W, T, textWidth, wrap } from "@/lib/charts/svg";
 import { curveY } from "@/lib/insights/compute";
 import { stackLabels } from "@/lib/insights/labels";
 import type { WeeklyBrief } from "./compute";
+import { titleImage } from "./title";
 
-export type BriefChartId = "mix" | "shift" | "curve";
+export type BriefChartId = "title" | "mix" | "shift" | "curve";
 export interface BriefChart {
   id: BriefChartId;
   svg: string;
@@ -105,3 +106,5 @@ function curveChart(b: WeeklyBrief): BriefChart | null {
 }
 
 export const briefCharts = (b: WeeklyBrief): BriefChart[] => [mixChart(b), shiftChart(b), curveChart(b)].filter((c): c is BriefChart => c !== null);
+/** 메일에 첨부하는 이미지 전부 (타이틀 + 다이어그램) */
+export const briefImages = (b: WeeklyBrief): BriefChart[] => [titleImage(b), ...briefCharts(b)];

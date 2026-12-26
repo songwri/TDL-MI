@@ -4,7 +4,7 @@ import { Resvg } from "@resvg/resvg-js";
 
 /** 한글 폰트 (Pretendard, OFL). 서버 폰트에 의존하지 않도록 패키지의 파일을 직접 읽는다 */
 const FONT_DIR = path.join(process.cwd(), "node_modules", "pretendard", "dist", "public", "static");
-const FONTS = ["Pretendard-Regular.otf", "Pretendard-SemiBold.otf", "Pretendard-Bold.otf"].map((f) => path.join(FONT_DIR, f));
+const FONTS = ["Pretendard-Regular.otf", "Pretendard-SemiBold.otf", "Pretendard-Bold.otf", "Pretendard-Black.otf"].map((f) => path.join(FONT_DIR, f));
 
 const cache = new Map<string, Buffer>();
 
