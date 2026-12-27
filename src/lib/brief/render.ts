@@ -1,10 +1,11 @@
 import { COLORS as C } from "@/config/brand";
+import { YEAR_STORY } from "@/config/brief-story";
 import { THEMES, type BodyChart, type SectionKey } from "@/config/brief-themes";
 import { ASSISTANT, INTRO, OWNER } from "@/config/jarvis";
 import { CHART_W } from "@/lib/charts/svg";
 import { FONT, css, link, row, t, table, td, tr } from "@/lib/email/inline";
 import { parseRich, stripRich } from "@/lib/report/rich";
-import { briefCharts, type BriefChartId } from "./charts";
+import { briefCharts, storyChart, type BriefChartId } from "./charts";
 import type { WeeklyBrief } from "./compute";
 import { TITLE_H, TITLE_W, titleImage } from "./title";
 
@@ -109,15 +110,40 @@ export function renderBriefHtml(b: WeeklyBrief, src: (id: BriefChartId) => strin
     section(INTRO.readTitle, lines(INTRO.read, () => "·")) +
     row(t(INTRO.promise), { style: { ...txt(13, C.sub), padding: `14px ${PAD}px 0` } }) +
     row(table(row(t(INTRO.bridge), { bgcolor: C.brand, align: "center", style: { fontSize: 15, lineHeight: "24px", fontWeight: "bold", color: "#FFFFFF", padding: "13px 16px" } })), { style: { padding: `26px ${PAD}px 0` } });
+  // 큰 줄기: 올해의 이야기 안에서 이번 회의 자리. 이번 주 초점은 여기서 이어진다
+  const s = b.story, map = storyChart(b);
+  const storyPart = () => {
+    if (!s) return "";
+    const small = (x: string) => `<span style="${css({ ...txt(12, C.brand), fontWeight: "bold" })}">${t(x)}</span>`;
+    return (
+      section(
+        `올해의 이야기: ${YEAR_STORY.title}`,
+        table(
+          (map ? row(`<img src="${t(src("story"))}" width="${CHART_W}" height="${map.height}" alt="${t(map.alt)}" style="${css({ display: "block", width: "100%", maxWidth: CHART_W, height: "auto", border: 0 })}">`, { style: { padding: "10px 0 14px" } }) : "") +
+            row(table(row(`${small(`${s.chapter.index}장 ${s.chapter.title}의 질문 · ${s.chapter.week}/${s.chapter.weeks}주차`)}<br><span style="${css({ fontSize: 17, lineHeight: "28px", fontWeight: "bold", color: C.ink })}">${t(s.chapter.question)}</span>`, { style: { padding: "2px 0 4px 14px", borderLeft: `3px solid ${C.brand}` } }))) +
+            s.lines.map((x) => row(rich(x), { style: { ...txt(14), paddingTop: 10 } })).join("") +
+            (s.articles.length ? row(small("함께 볼 소식") + s.articles.map((a) => `<br>${link(t(a.title), a.link, { ...txt(14), textDecoration: "underline" })} <span style="${css(txt(12, C.mute))}">${t(a.source)}</span>`).join(""), { style: { paddingTop: 12 } }) : ""),
+        ),
+      ) +
+      (s.roadmap.length
+        ? section("한 해를 이렇게 따라갑니다", table(s.roadmap.map((r, i) => tr(
+            td(t(r.when), { width: 72, valign: "top", style: { ...txt(13, C.sub), padding: "5px 0" } }) +
+              td(`<span style="${css({ fontWeight: "bold", color: i ? C.ink : C.brand })}">${i + 1}장 ${t(r.title)}</span> <span style="${css({ color: C.sub })}">${t(r.about)}</span>`, { valign: "top", style: { ...txt(13), padding: "5px 0" } }),
+          )).join("")))
+        : "") +
+      (s.recap ? section(s.recap.title, lines(s.recap.lines, () => "·")) : "")
+    );
+  };
   const inner =
     // 이미지가 막혀도 붉은 바탕에 흰 제목이 글자로 보인다 (alt)
     row(`<img src="${t(src("title"))}" width="${TITLE_W}" height="${TITLE_H}" alt="${t(titleImage(b).alt)}" style="${css({ display: "block", width: "100%", maxWidth: TITLE_W, height: "auto", border: 0, fontSize: 24, lineHeight: "36px", fontWeight: "bold", color: "#FFFFFF" })}">`, { bgcolor: C.brand }) +
-    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 ${ASSISTANT.name} (${ASSISTANT.short})</span><br><span style="${css({ fontSize: 12, color: "#F3D3CF" })}">${t(ASSISTANT.full)}</span><br>지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
+    row(`<span style="${css({ fontWeight: "bold" })}">${OWNER}의 인텔리전트 ${ASSISTANT.name} (${ASSISTANT.short})</span><br><span style="${css({ fontSize: 12, color: "#F3D3CF" })}">${t(ASSISTANT.full)}</span><br>${s ? `${s.no}회 · ` : ""}지난주 수집 기사 ${b.total}건${b.avgTotal !== null ? ` · 앞 ${b.priorWeeks}주 평균 ${b.avgTotal}건` : ""}`, { bgcolor: C.brandDeep, style: { ...txt(13, "#FFFFFF"), padding: `12px ${PAD}px` } }) +
     (b.first ? intro() : row(t(b.opener), { style: { ...txt(15), padding: `22px ${PAD}px 0` } })) +
+    storyPart() +
     (b.focus
       ? row(
           table(row(`<span style="${css({ ...txt(12, C.brand), fontWeight: "bold" })}">이번 주 초점</span><br><span style="${css({ fontSize: 19, lineHeight: "30px", fontWeight: "bold", color: C.ink })}">${t(theme.label)}</span><br><span style="${css(txt(14))}">${rich(b.focus)}</span>`, { bgcolor: C.brandTint, style: { padding: "16px 20px" } })),
-          { style: { padding: `18px ${PAD}px 0` } },
+          { style: { padding: `${s ? 28 : 18}px ${PAD}px 0` } },
         )
       : "") +
     section("1분 보고", lines(b.headlines, () => "·")) +
@@ -145,6 +171,13 @@ export function renderBriefText(b: WeeklyBrief): string {
   const out = [
     `월요일 물류 브리핑 (${md(b.from)} ~ ${md(b.to)}, 기사 ${b.total}건)`, "",
     ...(b.first ? [INTRO.title, "", ...INTRO.hello(b.total, b.outlets).map(stripRich), "", `[${INTRO.worksTitle}]`, ...INTRO.works.map(([h, d], i) => `${i + 1}. ${h}: ${d}`), "", `[${INTRO.readTitle}]`, ...INTRO.read.map((s) => `· ${stripRich(s)}`), "", INTRO.promise, "", INTRO.bridge] : [b.opener]),
+    ...(b.story
+      ? ["", `[올해의 이야기: ${YEAR_STORY.title}]`, `${b.story.chapter.index}장 ${b.story.chapter.title} (${b.story.chapter.week}/${b.story.chapter.weeks}주차): ${b.story.chapter.question}`, ...b.story.lines.map(stripRich),
+          ...b.story.articles.map((a) => `· ${a.title} (${a.source}) ${a.link}`),
+          ...(b.story.upcoming.length ? [`다가오는 일정: ${b.story.upcoming.map((u) => `${u.name} ${u.when}${u.tentative ? "(확정 전)" : ""}`).join(", ")}`] : []),
+          ...(b.story.roadmap.length ? ["", "[한 해를 이렇게 따라갑니다]", ...b.story.roadmap.map((r, i) => `${i + 1}장 ${r.title} (${r.when}): ${r.about}`)] : []),
+          ...(b.story.recap ? ["", `[${b.story.recap.title}]`, ...b.story.recap.lines.map((x) => `· ${stripRich(x)}`)] : [])]
+      : []),
     ...(b.focus ? ["", `[이번 주 초점: ${theme.label}]`, stripRich(b.focus)] : []),
     "", "[1분 보고]", ...b.headlines.map((s) => `· ${stripRich(s)}`), ...theme.order.flatMap((k) => parts[k]),
   ];

@@ -4,6 +4,7 @@
  * 브랜드 레드는 그림마다 한 가지 의미에만 쓴다(늘어난 기술 / 이번 주 해설 기술).
  */
 import { COLORS as C, NEUTRALS, SIGNAL_COLORS } from "@/config/brand";
+import { CHAPTERS, STORY_END, YEAR_STORY } from "@/config/brief-story";
 import { THEMES } from "@/config/brief-themes";
 import { CURVE_STAGES, STAGE_SIGNALS } from "@/config/insights";
 import { CHART_W, T, textWidth, wrap } from "@/lib/charts/svg";
@@ -12,7 +13,7 @@ import { stackLabels } from "@/lib/insights/labels";
 import type { WeeklyBrief } from "./compute";
 import { titleImage } from "./title";
 
-export type BriefChartId = "title" | "peer" | "mix" | "shift" | "curve";
+export type BriefChartId = "title" | "story" | "peer" | "mix" | "shift" | "curve";
 export interface BriefChart {
   id: BriefChartId;
   svg: string;
@@ -107,6 +108,38 @@ function curveChart(b: WeeklyBrief): BriefChart | null {
   return make("curve", H, bands + `<line x1="${L}" x2="${L + PW}" y1="${top + PH}" y2="${top + PH}" stroke="#C9C7C0"/>` + `<path d="${path}" fill="none" stroke="${C.ink}" stroke-width="2" stroke-linejoin="round"/>` + leads + texts + dots + legend + T(L + PW, H - 4, "성숙도 →", { size: 11, fill: C.mute, anchor: "end" }), `기술 성숙도 곡선: ${named.map((d) => `${d.p.name} ${stage(d.p.x)}`).join(", ")}`);
 }
 
+/**
+ * 올해의 이야기 지도: 한 해를 장 번호가 적힌 막대로 놓고 지금 장만 레드로 칠한다. 아래에는 다가오는 일정 3건.
+ * 일정 이름은 가까운 것을 아래 줄에 두어 세로선이 글자를 지나가지 않게 한다 (오른쪽 끝에서는 반대로).
+ */
+export function storyChart(b: WeeklyBrief): BriefChart | null {
+  const s = b.story;
+  if (!s) return null;
+  const t0 = Date.parse(CHAPTERS[0].from), t1 = Date.parse(STORY_END);
+  const px = (d: string) => ((Date.parse(d) - t0) / (t1 - t0)) * CHART_W;
+  const barY = 32, barH = 24, monthY = barY + barH + 17, rowH = 25;
+  const title = `${s.chapter.index}장 ${s.chapter.title}`, tw = textWidth(title, 16);
+  const c0 = px(CHAPTERS[s.chapter.index - 1].from), c1 = px(CHAPTERS[s.chapter.index]?.from ?? STORY_END);
+  const tx = Math.max(0, Math.min(CHART_W - tw - 4, (c0 + c1) / 2 - tw / 2));
+  const bars = CHAPTERS.map((c, i) => {
+    const x = px(c.from), w = px(CHAPTERS[i + 1]?.from ?? STORY_END) - x - 2, now = i === s.chapter.index - 1, done = i < s.chapter.index - 1;
+    return `<rect x="${x.toFixed(1)}" y="${barY}" width="${w.toFixed(1)}" height="${barH}" rx="4" fill="${now ? C.brand : done ? NEUTRALS.mid : "#ECEAE4"}"/>` + T(x + w / 2, barY + 17, String(i + 1), { size: 13, weight: now ? 700 : 600, fill: now ? "#FFFFFF" : done ? C.ink : C.sub, anchor: "middle" });
+  }).join("");
+  const year = CHAPTERS[1].from.slice(0, 4);
+  const months = Array.from({ length: 12 }, (_, m) => T(px(`${year}-${String(m + 1).padStart(2, "0")}-15`), monthY, `${m + 1}월`, { size: 12, fill: C.mute, anchor: "middle" })).join("");
+  const label = (u: (typeof s.upcoming)[number]) => `${u.name} · ${u.when}${u.tentative ? " (확정 전)" : ""}`;
+  const n = s.upcoming.length, top = monthY + 26;
+  const flip = s.upcoming.some((u) => px(u.start) + 12 + textWidth(label(u), 13) > CHART_W);
+  // 날짜가 붙어 있는 일정은 세로선이 겹치지 않게 조금 벌린다 (정확한 날짜는 글자로 적는다)
+  const xs = s.upcoming.reduce<number[]>((a, u) => [...a, Math.max(4, px(u.start), (a.at(-1) ?? -Infinity) + 10)], []);
+  const rows = s.upcoming.map((u, i) => {
+    const x = xs[i], y = top + (flip ? i : n - 1 - i) * rowH;
+    return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${monthY + 6}" y2="${y - 5}" stroke="${NEUTRALS.mid}"/><circle cx="${x.toFixed(1)}" cy="${y - 5}" r="4" fill="${NEUTRALS.strong}"/>` + T(flip ? x - 11 : x + 11, y, label(u), { size: 13, weight: i ? 400 : 600, anchor: flip ? "end" : "start" });
+  }).join("");
+  const H = n ? top + (n - 1) * rowH + 10 : monthY + 8;
+  return make("story", H, T(tx, 18, title, { size: 16, weight: 700, fill: C.brand }) + bars + months + rows, `${YEAR_STORY.title}: 전체 ${s.chapter.total}장 가운데 ${title}, ${s.chapter.week}/${s.chapter.weeks}주차.${n ? ` 다가오는 일정: ${s.upcoming.map(label).join(", ")}` : ""}`);
+}
+
 export const briefCharts = (b: WeeklyBrief): BriefChart[] => [...THEMES[b.theme.key].charts.map((id) => (id === "mix" ? mixChart(b) : shiftChart(b, id))), curveChart(b)].filter((c): c is BriefChart => c !== null);
 /** 메일에 첨부하는 이미지 전부 (타이틀 + 다이어그램) */
-export const briefImages = (b: WeeklyBrief): BriefChart[] => [titleImage(b), ...briefCharts(b)];
+export const briefImages = (b: WeeklyBrief): BriefChart[] => [titleImage(b), storyChart(b), ...briefCharts(b)].filter((c): c is BriefChart => c !== null);
